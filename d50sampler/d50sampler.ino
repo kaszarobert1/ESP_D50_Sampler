@@ -3298,7 +3298,7 @@ const byte* patchTable[48] = {
 
   // --- USER HANGSZÍNEK (32 - 47) ---
   // Kezdőértékként az első 16 demó patch alapjaival
-  storedpach33,  storedpach34,  storedpach35,  storedpach4,
+  storedpach33,  storedpach34,  storedpach35,  storedpach36,
   storedpach5,  storedpach6,  storedpach7,  storedpach8,
   storedpach9,  storedpach10, storedpach11, storedpach12,
   storedpach13, storedpach14, storedpach15, storedpach16
