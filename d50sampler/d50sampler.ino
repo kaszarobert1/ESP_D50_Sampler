@@ -139,8 +139,30 @@ uint16_t reverbtime = delaybuffersize;
 uint16_t reverbtime2 = delaybuffersize;
 byte chorusLevelLeft = 56;
 byte chorusLevelRight = 37;
-uint16_t chorusbuffersize = 511;
-uint16_t chorusbuffersize2 = 511;
+// 1. ELŐREDEKLARÁCIÓ: Szólunk a fordítónak, hogy létezik ez a két függvény
+void processingStereoReverb2();
+void processingStereoReverb3();
+void processingStereoReverb4();
+void (*processingStereoReverb)() = processingStereoReverb2;
+//ujcucckorus
+
+// --- BAL CSATORNA VÁLTOZÓI ---
+uint16_t chorusbufferindexLeft = 0;   // A korábbi chorusbufferindex
+uint8_t effectModeLeft = 0;
+uint8_t feedbackAmountLeft = 0;
+int16_t lastInterpolatedLeft = 0;
+uint16_t maxDepthLeft = 192;   // 8-bit helyett 16-bit (max 65535-ig jó!)
+uint16_t precomputedSweepLeft = 192;
+uint16_t precomputedSweepRight = 192;
+// --- JOBB CSATORNA VÁLTOZÓI ---
+uint16_t chorusbufferindexRight = 0;  // A korábbi chorusbufferindex2
+uint8_t effectModeRight = 0;
+uint8_t feedbackAmountRight = 0;
+int16_t lastInterpolatedRight = 0;
+uint16_t maxDepthRight = 192;  // 8-bit helyett 16-bit
+//ujend
+//uint16_t chorusbuffersize = 511;
+//uint16_t chorusbuffersize2 = 511;
 int16_t const* genstartadress[4];
 const byte LFOnumber = 8;
 uint16_t const* LFOadress[LFOnumber];
@@ -249,8 +271,6 @@ int16_t chorusbufferleft[512];
 int16_t chorusbufferright[512];
 
 
-uint16_t chorusbufferindex = 0;
-uint16_t chorusbufferindex2 = 0;
 
 // Ezt a változót állítod a case 106-ban (pl. 127, 255, 511, 1023, 2047)
 uint16_t currentChorusMask = 511;
@@ -517,10 +537,10 @@ void maxsize() {
   sizes[73] = sizeof(spectrum7loop) >> 1;
   sizes[74] = sizeof(male) >> 1;
   sizes[75] = sizeof(noise) >> 1;
-  sizes[76] = (sizeof(hammer) + sizeof(japanesedrum) + sizeof(kalimba) + sizeof(pluck1)) >> 1;
-  sizes[77] = (+sizeof(japanesedrum) + sizeof(kalimba)) >> 1;
-  sizes[78] = (+sizeof(japanesedrum) + sizeof(kalimba) + sizeof(pluck1)) >> 1;
-  sizes[79] = (+sizeof(japanesedrum) + sizeof(kalimba) + sizeof(pluck1) + sizeof(chink)) >> 1;
+  sizes[76] = sizeof(loop01) >> 1;
+  sizes[77] = sizeof(loop02) >> 1;
+  sizes[78] = (sizeof(loop01) + sizeof(loop02)) >> 1;
+  sizes[79] = (sizeof(japanesedrum) + sizeof(kalimba) + sizeof(pluck1) + sizeof(chink)) >> 1;
   sizes[80] = (sizeof(kalimba) + sizeof(pluck1)) >> 1;
   sizes[81] = (sizeof(kalimba) + sizeof(pluck1) + sizeof(chink)) >> 1;
   sizes[82] = (sizeof(kalimba) + sizeof(pluck1) + sizeof(chink) + sizeof(agogo)) >> 1;
@@ -634,9 +654,9 @@ void setPCMWave() {
     case 74: genstartadress[opmenuoldal] = male; break;
     case 75: genstartadress[opmenuoldal] = noise; break;
     //loop
-    case 76: genstartadress[opmenuoldal] = hammer; break;
-    case 77: genstartadress[opmenuoldal] = japanesedrum; break;
-    case 78: genstartadress[opmenuoldal] = japanesedrum; break;
+    case 76: genstartadress[opmenuoldal] = loop01; break;
+    case 77: genstartadress[opmenuoldal] = loop02; break;
+    case 78: genstartadress[opmenuoldal] = loop01; break;
     case 79: genstartadress[opmenuoldal] = japanesedrum; break;
     case 80: genstartadress[opmenuoldal] = kalimba; break;
     case 81: genstartadress[opmenuoldal] = kalimba; break;
@@ -747,6 +767,172 @@ String lcdprint3(int cc)
   }
 }
 
+
+const char* noteNames[] = {"C ", "C#", "D ", "D#", "E ", "F ", "F#", "G ", "G#", "A ", "A#", "B "};
+
+String notePrint(byte val) {
+  if (val > 127) val = 127;
+  
+  byte noteIndex = val % 12;
+  int octave = (val / 12) + 1; // 0 = C1, 127 = G10
+  
+  String res = String(noteNames[noteIndex]) + String(octave);
+  
+  // Hogy a kijelzőn mindig fix szélességű (pl. 4 karakter) legyen a kiírás:
+  while (res.length() < 4) {
+    res += " ";
+  }
+  return res;
+}
+
+// A Roland D-50 Key Follow mind a 17 állása (0..16)
+const char* keyFollowNames[] = {
+  "-1", "-1/2", "-1/4", "Fixed", 
+  "1/8", "1/4", "3/8", "1/2", 
+  "5/8", "3/4", "7/8", "Normal", 
+  "5/4", "3/2", "2", "s1", "s2"
+};
+
+String keyFollowPrint(byte val) {
+  if (val > 16) val = 16; // Biztonsági korlát
+  
+  String res = String(keyFollowNames[val]);
+  
+  // Kitöltjük szóközökkel, hogy fix szélességű (pl. 6 karakter) legyen
+  while (res.length() < 6) {
+    res += " ";
+  }
+  return res;
+}
+
+const char pcm_00[] PROGMEM = "Marimba";
+const char pcm_01[] PROGMEM = "Vibraphone";
+const char pcm_02[] PROGMEM = "Xylophone 1";
+const char pcm_03[] PROGMEM = "Xylophone 2";
+const char pcm_04[] PROGMEM = "Log bass";
+const char pcm_05[] PROGMEM = "Hammer";
+const char pcm_06[] PROGMEM = "Japan Drum";
+const char pcm_07[] PROGMEM = "Kalimba";
+const char pcm_08[] PROGMEM = "Pluck 1";
+const char pcm_09[] PROGMEM = "Chink";
+const char pcm_10[] PROGMEM = "Agogo";
+const char pcm_11[] PROGMEM = "Triangle";
+const char pcm_12[] PROGMEM = "Bell's";
+const char pcm_13[] PROGMEM = "Nail File";
+const char pcm_14[] PROGMEM = "Pick";
+const char pcm_15[] PROGMEM = "Low Piano";
+const char pcm_16[] PROGMEM = "Mid Piano";
+const char pcm_17[] PROGMEM = "High Piano";
+const char pcm_18[] PROGMEM = "Harpsichord";
+const char pcm_19[] PROGMEM = "Harp";
+const char pcm_20[] PROGMEM = "Organ Perc";
+const char pcm_21[] PROGMEM = "Steel Str";
+const char pcm_22[] PROGMEM = "Nylon Str";
+const char pcm_23[] PROGMEM = "E.Guitar 1";
+const char pcm_24[] PROGMEM = "E.Guitar 2";
+const char pcm_25[] PROGMEM = "Dirty Gtr";
+const char pcm_26[] PROGMEM = "Pick Bass";
+const char pcm_27[] PROGMEM = "Pop Bass";
+const char pcm_28[] PROGMEM = "Thump";
+const char pcm_29[] PROGMEM = "Upright Bs";
+const char pcm_30[] PROGMEM = "Clarinet";
+const char pcm_31[] PROGMEM = "Breath";
+const char pcm_32[] PROGMEM = "Steamer";
+const char pcm_33[] PROGMEM = "High Flute";
+const char pcm_34[] PROGMEM = "Low Flute";
+const char pcm_35[] PROGMEM = "Guiro";
+const char pcm_36[] PROGMEM = "Indian Flt";
+const char pcm_37[] PROGMEM = "Flute Harm";
+const char pcm_38[] PROGMEM = "Lips 1";
+const char pcm_39[] PROGMEM = "Lips 2";
+const char pcm_40[] PROGMEM = "Trumpet";
+const char pcm_41[] PROGMEM = "Trombones";
+const char pcm_42[] PROGMEM = "Contrabass";
+const char pcm_43[] PROGMEM = "Cello";
+const char pcm_44[] PROGMEM = "Violin bow";
+const char pcm_45[] PROGMEM = "Violins";
+const char pcm_46[] PROGMEM = "Pizzicato";
+const char pcm_47[] PROGMEM = "Drawbar Lp";
+const char pcm_48[] PROGMEM = "HiOrgan Lp";
+const char pcm_49[] PROGMEM = "LoOrgan Lp";
+const char pcm_50[] PROGMEM = "E.Piano Lp1";
+const char pcm_51[] PROGMEM = "E.Piano Lp2";
+const char pcm_52[] PROGMEM = "Clavi Lp";
+const char pcm_53[] PROGMEM = "Harpsi Lp";
+const char pcm_54[] PROGMEM = "E.Bass Lp1";
+const char pcm_55[] PROGMEM = "Ac.Bass Lp";
+const char pcm_56[] PROGMEM = "E.Bass Lp2";
+const char pcm_57[] PROGMEM = "E.Bass Lp3";
+const char pcm_58[] PROGMEM = "E.Gtr Lp";
+const char pcm_59[] PROGMEM = "CELLlp Lp";
+const char pcm_60[] PROGMEM = "Violin Lp";
+const char pcm_61[] PROGMEM = "Lead Lp";
+const char pcm_62[] PROGMEM = "Sax Lp1";
+const char pcm_63[] PROGMEM = "Sax Lp2";
+
+// Csatolt Ciklikus Minták (64-99)
+const char pcm_64[] PROGMEM = "Aah Lp";
+const char pcm_65[] PROGMEM = "Ooh Lp";
+const char pcm_66[] PROGMEM = "Male Lp1";
+const char pcm_67[] PROGMEM = "Spectr 1 Lp";
+const char pcm_68[] PROGMEM = "Spectr 2 Lp";
+const char pcm_69[] PROGMEM = "Spectr 3 Lp";
+const char pcm_70[] PROGMEM = "Spectr 4 Lp";
+const char pcm_71[] PROGMEM = "Spectr 5 Lp";
+const char pcm_72[] PROGMEM = "Spectr 6 Lp";
+const char pcm_73[] PROGMEM = "Spectr 7 Lp";
+const char pcm_74[] PROGMEM = "Male Lp2";
+const char pcm_75[] PROGMEM = "Noise Lp";
+const char pcm_76[] PROGMEM = "Loop 01";
+const char pcm_77[] PROGMEM = "Loop 02";
+const char pcm_78[] PROGMEM = "Loop 03";
+const char pcm_79[] PROGMEM = "Loop 04";
+const char pcm_80[] PROGMEM = "Loop 05";
+const char pcm_81[] PROGMEM = "Loop 06";
+const char pcm_82[] PROGMEM = "Loop 07";
+const char pcm_83[] PROGMEM = "Loop 08";
+const char pcm_84[] PROGMEM = "Loop 09";
+const char pcm_85[] PROGMEM = "Loop 30";
+const char pcm_86[] PROGMEM = "Loop 31";
+const char pcm_87[] PROGMEM = "Loop 32";
+const char pcm_88[] PROGMEM = "Loop 33";
+const char pcm_89[] PROGMEM = "Loop 34";
+const char pcm_90[] PROGMEM = "Loop 35";
+const char pcm_91[] PROGMEM = "Loop 36";
+const char pcm_92[] PROGMEM = "Loop 37";
+const char pcm_93[] PROGMEM = "Loop 38";
+const char pcm_94[] PROGMEM = "Loop 39";
+const char pcm_95[] PROGMEM = "Loop 40";
+const char pcm_96[] PROGMEM = "Loop 41";
+const char pcm_97[] PROGMEM = "Loop 42";
+const char pcm_98[] PROGMEM = "Loop 43";
+const char pcm_99[] PROGMEM = "Loop 44";
+
+const char* const pcmTable[] PROGMEM = {
+  pcm_00, pcm_01, pcm_02, pcm_03, pcm_04, pcm_05, pcm_06, pcm_07, pcm_08, pcm_09,
+  pcm_10, pcm_11, pcm_12, pcm_13, pcm_14, pcm_15, pcm_16, pcm_17, pcm_18, pcm_19,
+  pcm_20, pcm_21, pcm_22, pcm_23, pcm_24, pcm_25, pcm_26, pcm_27, pcm_28, pcm_29,
+  pcm_30, pcm_31, pcm_32, pcm_33, pcm_34, pcm_35, pcm_36, pcm_37, pcm_38, pcm_39,
+  pcm_40, pcm_41, pcm_42, pcm_43, pcm_44, pcm_45, pcm_46, pcm_47, pcm_48, pcm_49,
+  pcm_50, pcm_51, pcm_52, pcm_53, pcm_54, pcm_55, pcm_56, pcm_57, pcm_58, pcm_59,
+  pcm_60, pcm_61, pcm_62, pcm_63, pcm_64, pcm_65, pcm_66, pcm_67, pcm_68, pcm_69,
+  pcm_70, pcm_71, pcm_72, pcm_73, pcm_74, pcm_75, pcm_76, pcm_77, pcm_78, pcm_79,
+  pcm_80, pcm_81, pcm_82, pcm_83, pcm_84, pcm_85, pcm_86, pcm_87, pcm_88, pcm_89,
+  pcm_90, pcm_91, pcm_92, pcm_93, pcm_94, pcm_95, pcm_96, pcm_97, pcm_98, pcm_99
+};
+
+String pcmWavePrint(byte val) {
+  if (val > 99) val = 99;
+
+  // ESP32-n közvetlenül kiolvasható a PROGMEM tömb:
+  String res = String(pcmTable[val]);
+
+  while (res.length() < 11) {
+    res += " ";
+  }
+  return res;
+}
+
 //--------------MIDI SYSEX PARAMETER CONTROL------
 int debugCounter = 0;
 String line = "";
@@ -760,18 +946,18 @@ void parametersysexchanged() {
       case 0:
         //couarse u1
         COARSE[2] = value;
-        line = "U1: COARSE=" + lcdprint3(COARSE[2]) + "  ";
+        line = "U1:COARSE=" + notePrint(COARSE[2]) + "  ";
         notetune();
         break;
       case 1:
         //couarse u1
         FINE[2] = value;
-        line = "U1: COARSE=" + lcdprint3(FINE[2]) + "  ";
+        line = "U1:FINE=" + lcdprint3(FINE[2]) + "  ";
         notetune();
         break;
       case 2:
         KEYFollow[2] = value;
-        line = "U1: KEYFollow=" + lcdprint2(KEYFollow[2]);
+        line = "U1:KEYFLW=" + keyFollowPrint(KEYFollow[2]);
         notetune();
         break;
       case 3:
@@ -779,97 +965,97 @@ void parametersysexchanged() {
         break;
       case 4:
         TVA[2] = value;
-        line = "U1: TVA=" + lcdprint3(TVA[2]) + "     ";
+        line = "U1:TVA ON=" + lcdprint3(TVA[2]) + "     ";
         break;
       case 6:
         Waveform[2] = value;
         if (value == 0) {
-          line = "U1: Waveform=Sqr";
+          line = "U1:Wave=Sqr";
         }
         if (value == 1) {
-          line = "U1: Waveform=Saw";
+          line = "U1:Wave=Saw";
         }
         break;
       case 7:
-        PCMWaveNo[2] = value;
-        line = "U1: PCMWavNo=" + lcdprint3(PCMWaveNo[2]);
+        PCMWaveNo[2] = value;        
+        line = "U1:W=" + pcmWavePrint(PCMWaveNo[2]);
         opmenuoldal = 2;
         setPCMWave();
         break;
       case 8:
         PW[2] = value;
-        line = "U1: PW=" + lcdprint3(PW[2]) + "      ";
+        line = "U1:PW=" + lcdprint3(PW[2]) + "      ";
         break;
       case 10:
         PWMLFO[2] = value;
-        line = "U1: PWMLFO=" + lcdprint3(PWMLFO[2]) + "  ";
+        line = "U1:PWM LFO=" + lcdprint3(PWMLFO[2]) + "  ";
         break;
       case 11:
         PWMLFODepth[2] = value;
-        line = "U1: PLFODPT=" + lcdprint3(PWMLFODepth[2]) + " ";
+        line = "U1:PLFO Dpth=" + lcdprint3(PWMLFODepth[2]) + " ";
         break;
       case 13:
         tvf_cutoff[2] = value;
-        line = "U1: TVFCUTOF=" + lcdprint3(tvf_cutoff[2]);
+        line = "U1:TVF CUT=" + lcdprint3(tvf_cutoff[2]);
         break;
       case 14:
         tvf_reso[2] = value;
-        line = "U1: TVF RESO=" + lcdprint3(tvf_reso[2]);
+        line = "U1:TVF RESO=" + lcdprint3(tvf_reso[2]);
         break;
       case 18:
         // Tároljuk az eredeti MIDI értéket (0-127), hogy ne vesszen el a felbontás
         tvf_env_depth[6] = value;
-        line = "U1: TVF Dpth=" + lcdprint3(value);
+        line = "U1:TVF Dpth=" + lcdprint3(value);
         break;
-      case 22: ENV_T1[6] = 100 - value; line = "U1: TVF_T1=" + lcdprint3(ENV_T1[6]); break;
-      case 23: ENV_T2[6] = 100 - value; line = "U1: TVF_T2=" + lcdprint3(ENV_T2[6]); break; // Figyeld az L2-t, ha ez maradt a címke!
-      case 24: ENV_T3[6] = 100 - value; line = "U1: TVF_T3=" + lcdprint3(ENV_T3[6]); break;
-      case 25: ENV_T4[6] = 100 - value; line = "U1: TVF_T4=" + lcdprint3(ENV_T4[6]); break;
-      case 26: ENV_T5[6] = 100 - value; line = "U1: TVF_T5=" + lcdprint3(ENV_T5[6]); break;
-      case 27: ENV_L1[6] = value; line = "U1: TVF_L1=" + lcdprint3(ENV_L1[6]); break;
-      case 28: ENV_L2[6] = value; line = "U1: TVF_L2=" + lcdprint3(ENV_L2[6]); break;
-      case 29: ENV_L3[6] = value; line = "U1: TVF_L3=" + lcdprint3(ENV_L3[6]); break;
-      case 30: ENV_LSUS[6] = value; line = "U1: TVF_L4=" + lcdprint3(ENV_LSUS[6]); break;
-      case 31: ENV_LEND[6] = value; line = "U1: TVF_L5=" + lcdprint3(ENV_LEND[6]); break;
+      case 22: ENV_T1[6] = 100 - value; line = "U1:TVF_T1=" + lcdprint3(ENV_T1[6]); break;
+      case 23: ENV_T2[6] = 100 - value; line = "U1:TVF_T2=" + lcdprint3(ENV_T2[6]); break; // Figyeld az L2-t, ha ez maradt a címke!
+      case 24: ENV_T3[6] = 100 - value; line = "U1:TVF_T3=" + lcdprint3(ENV_T3[6]); break;
+      case 25: ENV_T4[6] = 100 - value; line = "U1:TVF_T4=" + lcdprint3(ENV_T4[6]); break;
+      case 26: ENV_T5[6] = 100 - value; line = "U1:TVF_T5=" + lcdprint3(ENV_T5[6]); break;
+      case 27: ENV_L1[6] = value; line = "U1:TVF_L1=" + lcdprint3(ENV_L1[6]); break;
+      case 28: ENV_L2[6] = value; line = "U1:TVF_L2=" + lcdprint3(ENV_L2[6]); break;
+      case 29: ENV_L3[6] = value; line = "U1:TVF_L3=" + lcdprint3(ENV_L3[6]); break;
+      case 30: ENV_LSUS[6] = value; line = "U1:TVF_L4=" + lcdprint3(ENV_LSUS[6]); break;
+      case 31: ENV_LEND[6] = value; line = "U1:TVF_L5=" + lcdprint3(ENV_LEND[6]); break;
 
 
       case 32:
         TWFLFO[2] = value;
-        line = "U1: TWFLFO=" + lcdprint3(TWFLFO[2]) + "   ";
+        line = "U1:TWF LFO=" + lcdprint3(TWFLFO[2]) + "   ";
         break;
       case 33:
         TVF_LFO_level[2] = value;
-        line = "U1: TVFLFOL=" + lcdprint3(TVF_LFO_level[2]) + " ";
+        line = "U1:TVF LFOL=" + lcdprint3(TVF_LFO_level[2]) + " ";
         break;
       case 35:
         volume[2] = value;
-        line = "U1: Level=" + lcdprint3(volume[2]) + "   ";
+        line = "U1:Level=" + lcdprint3(volume[2]) + "   ";
         break;
       case 37:
         BiasPoint[2] = value;
-        line = "U1: BisPont=" + lcdprint3(BiasPoint[2]);
+        line = "U1:BiasPnt=" + lcdprint3(BiasPoint[2]);
         notebias();
         break;
       case 38:
         BiasLevel[2] = value;
-        line = "U1: BieasLev=" + lcdprint3(BiasLevel[2]);
+        line = "U1:BiasLevl=" + lcdprint3(BiasLevel[2]);
         notebias();
         break;
       case 39:
         ENV_T1[2] = 100 - value;
-        line = "U1: ENV T1=" + lcdprint3(ENV_T1[2]) + "  ";
+        line = "U1:ENV_T1=" + lcdprint3(ENV_T1[2]) + "  ";
         break;
       case 40:
         ENV_T2[2] = 100 - value;
-        line = "U1: ENV_T2=" + lcdprint3(ENV_T2[2]) + "  ";
+        line = "U1:ENV_T2=" + lcdprint3(ENV_T2[2]) + "  ";
         break;
       case 41:
         ENV_T3[2] = 100 - value;
-        line = "U1: ENV_T3=" + lcdprint3(ENV_T3[2]) + "  ";
+        line = "U1:ENV_T3=" + lcdprint3(ENV_T3[2]) + "  ";
         break;
       case 42:
         ENV_T4[2] = 100 - value;
-        line = "U1: ENV_T4=" + lcdprint3(ENV_T4[2]) + "  ";
+        line = "U1:ENV_T4=" + lcdprint3(ENV_T4[2]) + "  ";
         break;
       case 43:
         /*
@@ -878,15 +1064,15 @@ void parametersysexchanged() {
           Serial.println("SAMPLE END U1: " + String(sampleend[2]));
         */
         ENV_T5[2] = 100 - value;
-        line = "U1: ENV_T5=" + lcdprint3(ENV_T5[2]) + "  ";
+        line = "U1:ENV_T5=" + lcdprint3(ENV_T5[2]) + "  ";
         break;
       case 44:
         ENV_L1[2] = value;
-        line = "U1: ENV_L1" + lcdprint3(ENV_L1[2]) + "  ";
+        line = "U1:ENV_L1=" + lcdprint3(ENV_L1[2]) + "  ";
         break;
       case 45:
         ENV_L2[2] = value;
-        line = "U1: ENV_L2=" + String(ENV_L2[2]) + "  ";
+        line = "U1:ENV_L2=" + lcdprint3(ENV_L2[2]) + "  ";
         break;
       case 46:
         /*
@@ -895,159 +1081,159 @@ void parametersysexchanged() {
           Serial.println("SAMPLE BEGIN U1: " + String(samplebegin[2]));
         */
         ENV_L3[2] = value;
-        line = "U1: ENV_L3=" + lcdprint3(ENV_L3[2]) + "  ";
+        line = "U1:ENV_L3=" + lcdprint3(ENV_L3[2]) + "  ";
         break;
       case 47:
         ENV_LSUS[2] = value;
-        line = "U1: ENV_LSUS=" + lcdprint3(ENV_LSUS[2]) + "  ";
+        line = "U1:ENV_LSUS=" + lcdprint3(ENV_LSUS[2]) + "  ";
         break;
       case 48:
         ENV_LEND[2] = value;
-        line = "U1: ENV_LEND=" + lcdprint3(ENV_LEND[2]) + "  ";
+        line = "U1:ENV_LEND=" + lcdprint3(ENV_LEND[2]) + "  ";
         break;
       case 49:
         opmenuoldal = 2;
         if (value == 0) {
 
           loopsample[opmenuoldal] = false;
-          line = "loopsample" + String(opmenuoldal) + ": " + String(loopsample[opmenuoldal]);
+          
         }
         if (value == 1) {
           loopsample[opmenuoldal] = true;
-          line = "loopsample" + String(opmenuoldal) + ": " + String(loopsample[opmenuoldal]);
         }
+        line = "U1:Loop="+String(loopsample[opmenuoldal]);
         break;
       case 51:
         PICHLFO[2] = value;
-        line = "U1: PICH LFO=" + lcdprint3(PICHLFO[2]);
+        line = "U1:PICH LFO=" + lcdprint3(PICHLFO[2]);
         break;
       case 52:
         PICH_LFO_level[2] = value;
-        line = "U1: PLFO LEV=" + lcdprint3(PICH_LFO_level[2]);
+        line = "U1:PLFO LEV=" + lcdprint3(PICH_LFO_level[2]);
         break;
       case 64:
         //couarse u2
         COARSE[3] = value;
-        line = "U2: COARSE=" + lcdprint3(COARSE[3]) + "  ";
+        line = "U2:COARSE=" + notePrint(COARSE[3]) + "  ";
         notetune();
         break;
       case 65:
         //couarse u2
         FINE[3] = value;
-        line = "U2: COARSE=" + lcdprint3(FINE[3]) + "  ";
+        line = "U2:FINE=" + lcdprint3(FINE[3]) + "  ";
         notetune();
         break;
       case 66:
         KEYFollow[3] = value;
-        line = "U2: KEYFolow=" + lcdprint2(KEYFollow[3]);
+        line = "U2:KEYFLW=" + keyFollowPrint(KEYFollow[3]);
         notetune();
         break;
       case 67:
         break;
       case 68:
         TVA[3] = value;
-        line = "U2: TVA=" + lcdprint3(TVA[3]) + "   ";
+        line = "U2:TVA ON=" + lcdprint3(TVA[3]) + "   ";
         break;
       case 70:
         Waveform[3] = value;
         if (value == 0) {
-          line = "U2: Waveform=Square";
+          line = "U2:Wave=Sqr";
         }
         if (value == 1) {
-          line = "U2: Waveform=Sawtooth";
+          line = "U2:Wave=Saw";
         }
         break;
       case 71:
         PCMWaveNo[3] = value;
-        line = "U2: PCMWaveNo=" + lcdprint3(PCMWaveNo[3]);
+        line = "U2:W=" + pcmWavePrint(PCMWaveNo[3]);
         opmenuoldal = 3;
         setPCMWave();
         //lcd
         break;
       case 72:
         PW[3] = value;
-        line = "U2: PW=" + lcdprint3(PW[3]);
+        line = "U2:PW=" + lcdprint3(PW[3]);
         break;
       case 74:
         PWMLFO[3] = value;
-        line = "U2: PWMLFO=" + lcdprint3(PWMLFO[3]);
+        line = "U2:PWM LFO=" + lcdprint3(PWMLFO[3]);
         break;
       case 75:
         PWMLFODepth[3] = value;
-        line = "U2: PLFODPT=" + lcdprint3(PWMLFODepth[3]);
+        line = "U2:PLFO Dpt=" + lcdprint3(PWMLFODepth[3]);
         break;
       case 77:
         tvf_cutoff[3] = value;
-        line = "U2: TVF_CUTOFF=" + lcdprint3(tvf_cutoff[3]);
+        line = "U2:TVF CUT=" + lcdprint3(tvf_cutoff[3]);
         break;
       case 78:
         tvf_reso[3] = value;
-        line = "U2: TVF_RESO=" + lcdprint3(tvf_reso[3]);
+        line = "U2:TVF RESO=" + lcdprint3(tvf_reso[3]);
         break;
       case 82:
         tvf_env_depth[7] = value; // pl. 0-100 közötti érték
-        line = "U2 TVF Depth: " + String(value);
+        line = "U2:TVF Dpth=" + lcdprint3(value);
         break;
       // --- TVF 4 (index 7) ---
-      case 86: ENV_T1[7] = 100 - value; line = "U2: TVF_T1=" + lcdprint3(ENV_T1[7]); break;
-      case 87: ENV_T2[7] = 100 - value; line = "U2: TVF_T2=" + lcdprint3(ENV_T2[7]); break;
-      case 88: ENV_T3[7] = 100 - value; line = "U2: TVF_T3=" + lcdprint3(ENV_T3[7]); break;
-      case 89: ENV_T4[7] = 100 - value; line = "U2: TVF_T4=" + lcdprint3(ENV_T4[7]); break;
-      case 90: ENV_T5[7] = 100 - value; line = "U2: TVF_T5=" + lcdprint3(ENV_T5[7]); break;
-      case 91: ENV_L1[7] = value; line = "U2: TVF_L1=" + lcdprint3(ENV_L1[7]); break;
-      case 92: ENV_L2[7] = value; line = "U2: TVF_L2=" + lcdprint3(ENV_L2[7]); break;
-      case 93: ENV_L3[7] = value; line = "U2: TVF_L3=" + lcdprint3(ENV_L3[7]); break;
-      case 94: ENV_LSUS[7] = value; line = "U2: TVF_L4=" + lcdprint3(ENV_LSUS[7]); break;
-      case 95: ENV_LEND[7] = value; line = "U2: TVF_L5=" + lcdprint3(ENV_LEND[7]); break;
+      case 86: ENV_T1[7] = 100 - value; line = "U2:TVF_T1=" + lcdprint3(ENV_T1[7]); break;
+      case 87: ENV_T2[7] = 100 - value; line = "U2:TVF_T2=" + lcdprint3(ENV_T2[7]); break;
+      case 88: ENV_T3[7] = 100 - value; line = "U2:TVF_T3=" + lcdprint3(ENV_T3[7]); break;
+      case 89: ENV_T4[7] = 100 - value; line = "U2:TVF_T4=" + lcdprint3(ENV_T4[7]); break;
+      case 90: ENV_T5[7] = 100 - value; line = "U2:TVF_T5=" + lcdprint3(ENV_T5[7]); break;
+      case 91: ENV_L1[7] = value; line = "U2:TVF_L1=" + lcdprint3(ENV_L1[7]); break;
+      case 92: ENV_L2[7] = value; line = "U2:TVF_L2=" + lcdprint3(ENV_L2[7]); break;
+      case 93: ENV_L3[7] = value; line = "U2:TVF_L3=" + lcdprint3(ENV_L3[7]); break;
+      case 94: ENV_LSUS[7] = value; line = "U2:TVF_L4=" + lcdprint3(ENV_LSUS[7]); break;
+      case 95: ENV_LEND[7] = value; line = "U2:TVF_L5=" + lcdprint3(ENV_LEND[7]); break;
 
 
 
       case 96:
         TWFLFO[3] = value;
-        line = "U2: TWFLFO=" + lcdprint3(TWFLFO[3]);
+        line = "U2:TWFLFO=" + lcdprint3(TWFLFO[3]);
         break;
       case 97:
         TVF_LFO_level[3] = value;
-        line = "U2 TVFLFOL=" + lcdprint3(TVF_LFO_level[3]);
+        line = "U2:TVFLFOL=" + lcdprint3(TVF_LFO_level[3]);
         break;
       case 99:
         volume[3] = value;
-        line = "U2: Level=" + lcdprint3(volume[3]);
+        line = "U2:Level=" + lcdprint3(volume[3]);
         break;
       case 100:
         //velocity[3]=ropi;
 
         ropi = value;
 
-        line = "U2: Velocity=" + lcdprint3(ropi);
+        line = "U2:Velocity=" + lcdprint3(ropi);
         notebias();
         break;
 
       case 101:
         BiasPoint[3] = value;
-        line = "L2: BiasPoint=" + lcdprint3(BiasPoint[3]);
+        line = "U2:BiasPnt=" + lcdprint3(BiasPoint[3]);
         notebias();
         break;
       case 102:
         BiasLevel[3] = value;
-        line = "L1: bieasLevel=" + lcdprint3(BiasLevel[3]);
+        line = "U2:BiasLevl=" + lcdprint3(BiasLevel[3]);
         notebias();
         break;
       case 103:
         ENV_T1[3] = 100 - value;
-        line = "U2: ENV_T1=" + lcdprint3(ENV_T1[3]);
+        line = "U2:ENV_T1=" + lcdprint3(ENV_T1[3]);
         break;
       case 104:
         ENV_T2[3] = 100 - value;
-        line = "U2: ENV_T2=" + lcdprint3(ENV_T2[3]);
+        line = "U2:ENV_T2=" + lcdprint3(ENV_T2[3]);
         break;
       case 105:
         ENV_T3[3] = 100 - value;
-        line = "U2: ENV_T3=" + lcdprint3(ENV_T3[3]);
+        line = "U2:ENV_T3=" + lcdprint3(ENV_T3[3]);
         break;
       case 106:
         ENV_T4[3] = 100 - value;
-        line = "U2: ENV_T4=" + lcdprint3(ENV_T4[3]);
+        line = "U2:ENV_T4=" + lcdprint3(ENV_T4[3]);
         break;
       case 107:
         /*
@@ -1056,15 +1242,15 @@ void parametersysexchanged() {
           Serial.println("SAMPLE END U2: " + String(sampleend[3]));
         */
         ENV_T5[3] = 100 - value;
-        line = "U2: ENV_T5=" + lcdprint3(ENV_T5[3]);
+        line = "U2:ENV_T5=" + lcdprint3(ENV_T5[3]);
         break;
       case 108:
         ENV_L1[3] = value;
-        line = "U2: ENV_L1=" + lcdprint3(ENV_L1[3]);
+        line = "U2:ENV_L1=" + lcdprint3(ENV_L1[3]);
         break;
       case 109:
         ENV_L2[3] = value;
-        line = "U2: ENV_L2=" + lcdprint3(ENV_L2[3]);
+        line = "U2:ENV_L2=" + lcdprint3(ENV_L2[3]);
         break;
       case 110:
         /*
@@ -1073,35 +1259,34 @@ void parametersysexchanged() {
           Serial.println("SAMPLE BEGIN L1: " + String(samplebegin[3]));
         */
         ENV_L3[3] = value;
-        line = "U2: ENV_L3=" + lcdprint3(ENV_L3[3]);
+        line = "U2:ENV_L3=" + lcdprint3(ENV_L3[3]);
         break;
       case 111:
         ENV_LSUS[3] = value;
-        line = "U2: ENV_LSUS=" + lcdprint3(ENV_LSUS[3]);
+        line = "U2:ENV_LSUS=" + lcdprint3(ENV_LSUS[3]);
         break;
       case 112:
         ENV_LEND[3] = value;
-        line = "U2: ENV_LEND=" + lcdprint3(ENV_LEND[3]);
+        line = "U2:ENV_LEND=" + lcdprint3(ENV_LEND[3]);
         break;
       case 113:
         opmenuoldal = 3;
         if (value == 0) {
 
-          loopsample[opmenuoldal] = false;
-          line = "loopsample" + lcdprint3(opmenuoldal) + ": " + String(loopsample[opmenuoldal]);
+          loopsample[opmenuoldal] = false;          
         }
         if (value == 1) {
-          loopsample[opmenuoldal] = true;
-          line = "loopsample" + lcdprint3(opmenuoldal) + ": " + String(loopsample[opmenuoldal]);
+          loopsample[opmenuoldal] = true;          
         }
+        line = "U2:Loop="+String(loopsample[opmenuoldal]);
         break;
       case 115:
         PICHLFO[3] = value;
-        line = "U2: PICH_LFO=" + lcdprint3(PICHLFO[3]);
+        line = "U2:PICH LFO=" + lcdprint3(PICHLFO[3]);
         break;
       case 116:
         PICH_LFO_level[3] = value;
-        line = "U2: PICH_LFOL=" + lcdprint3(PICH_LFO_level[3]);
+        line = "U2:PICH LFOL=" + lcdprint3(PICH_LFO_level[3]);
         break;
       default:
         line = "No implemented" + String(localParameterByte) + " " + String(noteByte);
@@ -1115,15 +1300,15 @@ void parametersysexchanged() {
         break;
       case 3:
         LFOMode[0] = value;
-        line = "L1: LFOMode=" + lcdprint3(LFOMode[0]);
+        line = "L1:LFOMode=" + lcdprint3(LFOMode[0]);
         break;
       case 4:
         PENVMode[0] = value;
-        line = "L1: LFOMode=" + lcdprint3(PENVMode[0]);
+        line = "L1:PENVMode=" + lcdprint3(PENVMode[0]);
         break;
       case 5:
         BENDERMode[0] = value;
-        line = "L1:  BENDERMode=" + lcdprint3(BENDERMode[0] );
+        line = "L1:BENDERMode=" + lcdprint3(BENDERMode[0] );
         break;
       case 6:
         break;
@@ -1154,15 +1339,15 @@ void parametersysexchanged() {
         break;
       case 26:
         lfofreq[3] = value;
-        line = " lfofreq3: " + lcdprint3(lfofreq[3]);
+        line = "LFO4freq: " + lcdprint3(lfofreq[3]);
         break;
       case 27:
         lfolevel[3] = value;
-        line = " lfofreq3: " + lcdprint3(lfolevel[3]);
+        line = "LFO4level: " + lcdprint3(lfolevel[3]);
         break;
       case 28:
         lfo3sync = value;
-        line = " lfofreq3: " + lcdprint3(lfo3sync);
+        line = "LFO4sync: " + lcdprint3(lfo3sync);
         break;
       case 29:
         LFO_Wave_Select[4] = value;
@@ -1171,11 +1356,11 @@ void parametersysexchanged() {
         break;
       case 30:
         lfofreq[4] = value;
-        line = " lfofreq4: " + lcdprint3(lfofreq[4]);
+        line = "LFO5freq: " + lcdprint3(lfofreq[4]);
         break;
       case 31:
         LFO_Delay[4] = value;
-        line = " LFO5_DELAY: " + lcdprint3(LFO_Delay[4]);
+        line = "LFO5_DELAY: " + lcdprint3(LFO_Delay[4]);
         break;
       case 33:
         LFO_Wave_Select[5] = value;
@@ -1184,36 +1369,59 @@ void parametersysexchanged() {
         break;
       case 34:
         lfofreq[5] = value;
-        line = " lfofreq5: " + lcdprint3(lfofreq[5]);
+        line = "LFO6freq: " + lcdprint3(lfofreq[5]);
         break;
       case 35:
         LFO_Delay[5] = value;
-        line = " LFO6_DELAY: " + lcdprint3(LFO_Delay[5]);
+        line = "LFO6_DELAY: " + lcdprint3(LFO_Delay[5]);
         break;
 
-
-      case 42:
+      case 42: // JOBB CSATORNA CONFIG
         switch (value) {
-          case 0: maskRight = 255;  LFOadress[7] = lfosine;     break;
-          case 1: maskRight = 511;  LFOadress[7] = lfotriangle; break;
-          case 2: maskRight = 383;  LFOadress[7] = lfosine;     break;
-          case 3: maskRight = 383;  LFOadress[7] = lfotriangle; break;
-          case 4: maskRight = 255;  LFOadress[7] = lfosine;     break;
-          case 5: maskRight = 255;  LFOadress[7] = lfotriangle; break;
-          case 6: maskRight = 127;  LFOadress[7] = lfosine;     break;
-          case 7: maskRight = 127;  LFOadress[7] = lfotriangle; break;
-          default: return;
+          case 0: // Standard Chorus
+            maskRight = 255; LFOadress[7] = lfosine; feedbackAmountRight = 0;
+            precomputedSweepRight = 180; break;
+
+          case 1: // Mély Tri Chorus (512 buffer) - Biztonságos Sweep, ZERO KATTOGÁS!
+            maskRight = 511; LFOadress[7] = lfotriangle; feedbackAmountRight = 0;
+            precomputedSweepRight = 320; break;
+
+          case 2: // Mély Sine Chorus (512 buffer)
+            maskRight = 511; LFOadress[7] = lfosine; feedbackAmountRight = 0;
+            precomputedSweepRight = 320; break;
+
+          case 3: // Standard Tri Chorus
+            maskRight = 255; LFOadress[7] = lfotriangle; feedbackAmountRight = 0;
+            precomputedSweepRight = 180; break;
+
+          case 4: // Feedback Chorus (Sine)
+            maskRight = 255; LFOadress[7] = lfosine; feedbackAmountRight = 140;
+            precomputedSweepRight = 180; break;
+
+          case 5: // Feedback Chorus (Tri)
+            maskRight = 255; LFOadress[7] = lfotriangle; feedbackAmountRight = 140;
+            precomputedSweepRight = 180; break;
+
+          case 6: // Flanger (Sine) - Rövid, dögös sweep + magas FB!
+            maskRight = 255; LFOadress[7] = lfosine; feedbackAmountRight = 225;
+            precomputedSweepRight = 25; break;
+
+          case 7: // Flanger (Tri) - Rövid, dögös sweep + magas FB!
+            maskRight = 255; LFOadress[7] = lfotriangle; feedbackAmountRight = 225;
+            precomputedSweepRight = 25; break;
         }
+
         memset(chorusbufferright, 0, sizeof(chorusbufferright));
-        chorusbufferindex2 = 0;
+        chorusbufferindexRight = 0;
+        lastInterpolatedRight = 0;
         break;
       case 43:
         lfofreq[7] = value;
-        line = "U: CHORUSFREQ=" + lcdprint3(lfofreq[7] );
+        line = "U:ChorusRate=" + lcdprint3(lfofreq[7]);
         break;
       case 44:
         chorusLevelRight = value;
-        line = "U: CHORUSLEVEL=" + lcdprint3(chorusLevelRight );
+        line = "U:ChorusLevl=" + lcdprint3(chorusLevelRight);
         break;
       case 45:
         reverbdiffusion = value;
@@ -1221,168 +1429,167 @@ void parametersysexchanged() {
         break;
       case 64:
         COARSE[0] = value;
-        line = "L1: COARSE=" + lcdprint3(COARSE[0]);
+        line = "L1:COARSE=" + notePrint(COARSE[0]);    
         notetune();
         break;
       case 65:
         FINE[0] = value;
-        line = "L1: FINE=" + lcdprint3(FINE[0]);
+        line = "L1:FINE=" + lcdprint3(FINE[0]);
         notetune();
         break;
       case 66:
         KEYFollow[0] = value;
-        line = "L1: KEYFollow=" + lcdprint2(KEYFollow[0]);
+        line = "L1:KEYFLW=" + keyFollowPrint(KEYFollow[0]);
         notetune();
         break;
       case 68:
         TVA[0] = value;
-        line = "L1: TVA ON-OFF=" + lcdprint3(TVA[0]);
+        line = "L1:TVA ON=" + lcdprint3(TVA[0]);
         break;
       case 70:
         Waveform[0] = value;
         if (value == 0) {
-          line = "L1: Waveform=Square";
+          line = "L1:Wave=Sqr";
         }
         if (value == 1) {
-          line = "L1: Waveform=Sawtooth";
+          line = "L1:Wave=Saw";
         }
         //lcd
         break;
       case 71:
 
-        PCMWaveNo[0] = value;
-        line = "L1: PCMWaveNo=" + lcdprint3(PCMWaveNo[0]);
+        PCMWaveNo[0] = value;        
+        line = "L1:W=" + pcmWavePrint(PCMWaveNo[0]);
         opmenuoldal = 0;
         setPCMWave();
         //lcd
         break;
       case 72:
         PW[0] = value;
-        line = "L1: PW=" + lcdprint3(PW[0]);
+        line = "L1:PW=" + lcdprint3(PW[0]);
         break;
       case 74:
         PWMLFO[0] = value;
-        line = "L1: PWMLFO=" + lcdprint3(PWMLFO[0]);
+        line = "L1:PWM LFO=" + lcdprint3(PWMLFO[0]);
         break;
       case 75:
         PWMLFODepth[0] = value;
-        line = "L1: PLFODPT=" + lcdprint3(PWMLFODepth[0]);
+        line = "L1:PLFO Dpt=" + lcdprint3(PWMLFODepth[0]);
         break;
       case 77:
         tvf_cutoff[0] = value;
-        line = "L1: TVF_CUTEOFF=" + lcdprint3(tvf_cutoff[0]);
+        line = "L1:TVF CUT=" + lcdprint3(tvf_cutoff[0]);
         break;
       case 78:
         tvf_reso[0] = value;
-        line = "L1: TVF_RESO=" + lcdprint3(tvf_reso[0]);
+        line = "L1:TVF RESO=" + lcdprint3(tvf_reso[0]);
         break;
       case 82:
         // Itt nincs float, nincs szorzás, csak nyers érték (0-127)
         tvf_env_depth[4] = value;
-        line = "L1 TVF Depth: " + String(value);
+        line = "L1:TVF Dpth=" + lcdprint3(value);
         break;
 
       case 86:
         ENV_T1[4] = 100 - value;
-        line = "L1: TVF_T1=" + lcdprint3(ENV_T1[4]);
+        line = "L1:TVF_T1=" + lcdprint3(ENV_T1[4]);
         break;
       case 87:
         ENV_T2[4] = 100 - value;
-        line = "L1: TVF_T2=" + lcdprint3(ENV_T2[4]);
+        line = "L1:TVF_T2=" + lcdprint3(ENV_T2[4]);
         break;
       case 88:
         ENV_T3[4] = 100 - value;
-        line = "L1: TVF_T3=" + lcdprint3(ENV_T3[4]);
+        line = "L1:TVF_T3=" + lcdprint3(ENV_T3[4]);
         break;
       case 89:
         ENV_T4[4] = 100 - value;
-        line = "L1: TVF_T4=" + lcdprint3(ENV_T4[4]);
+        line = "L1:TVF_T4=" + lcdprint3(ENV_T4[4]);
         break;
       case 90:
         ENV_T5[4] = 100 - value;
-        line = "L1: TVF_T5=" + lcdprint3(ENV_T5[4]);
+        line = "L1:TVF_T5=" + lcdprint3(ENV_T5[4]);
         break;
-      case 91: ENV_L1[4] = value; line = "L1: TVF_L1=" + lcdprint3(ENV_L1[4]); break;
-      case 92: ENV_L2[4] = value; line = "L1: TVF_L2=" + lcdprint3(ENV_L2[4]); break;
-      case 93: ENV_L3[4] = value; line = "L1: TVF_L3=" + lcdprint3(ENV_L3[4]); break;
-      case 94: ENV_LSUS[4] = value; line = "L1: TVF_L4=" + lcdprint3(ENV_LSUS[4]); break;
-      case 95: ENV_LEND[4] = value; line = "L1: TVF_L5=" + lcdprint3(ENV_LEND[4]); break;
+      case 91: ENV_L1[4] = value; line = "L1:TVF_L1=" + lcdprint3(ENV_L1[4]); break;
+      case 92: ENV_L2[4] = value; line = "L1:TVF_L2=" + lcdprint3(ENV_L2[4]); break;
+      case 93: ENV_L3[4] = value; line = "L1:TVF_L3=" + lcdprint3(ENV_L3[4]); break;
+      case 94: ENV_LSUS[4] = value; line = "L1:TVF_L4=" + lcdprint3(ENV_LSUS[4]); break;
+      case 95: ENV_LEND[4] = value; line = "L1:TVF_L5=" + lcdprint3(ENV_LEND[4]); break;
 
 
 
       case 96:
         TWFLFO[0] = value;
-        line = "L1: TWFLFO=" + lcdprint3(TWFLFO[0]);
+        line = "L1:TWF LFO=" + lcdprint3(TWFLFO[0]);
         break;
       case 97:
         TVF_LFO_level[0] = value;
-        line = "L1 TVFLFOL=" + lcdprint3(TVF_LFO_level[0]);
+        line = "L1:TVF LFOL=" + lcdprint3(TVF_LFO_level[0]);
         break;
       case 99:
         volume[0] = value;
-        line = "L1: Level=" + lcdprint3(volume[0]);
+        line = "L1:Level=" + lcdprint3(volume[0]);
         break;
       case 101:
         BiasPoint[0] = value;
-        line = "L1: BiasPoint=" + lcdprint3(BiasPoint[0]);
+        line = "L1:BiasPnt=" + lcdprint3(BiasPoint[0]);
         notebias();
         break;
       case 102:
         BiasLevel[0] = value;
-        line = "L1: BieasLevel=" + lcdprint3(BiasLevel[0]);
+        line = "L1:BiasLevl=" + lcdprint3(BiasLevel[0]);
         notebias();
         break;
       case 103:
         ENV_T1[0] = 100 - value;
-        line = "L1: ENV_T1=" + lcdprint3(ENV_T1[0]);
+        line = "L1:ENV_T1=" + lcdprint3(ENV_T1[0]);
         break;
       case 104:
         ENV_T2[0] = 100 - value;
-        line = "L1: ENV_T2=" + lcdprint3(ENV_T2[0]);
+        line = "L1:ENV_T2=" + lcdprint3(ENV_T2[0]);
         break;
       case 105:
         ENV_T3[0] = 100 - value;
-        line = "L1: ENV_T3=" + lcdprint3(ENV_T3[0]);
+        line = "L1:ENV_T3=" + lcdprint3(ENV_T3[0]);
         break;
       case 106:
         ENV_T4[0] = 100 - value;
-        line = "L1 ENV_T4=" + lcdprint3(ENV_T4[0]);
+        line = "L1:ENV_T4=" + lcdprint3(ENV_T4[0]);
         break;
       case 107:
         ENV_T5[0] = 100 - value;
-        line = "L1 ENV_T5=" + lcdprint3(ENV_T5[0]);
+        line = "L1:ENV_T5=" + lcdprint3(ENV_T5[0]);
         break;
       case 108:
         ENV_L1[0] = value;
-        line = "L1: ENV_L1=" + lcdprint3(ENV_L1[0]);
+        line = "L1:ENV_L1=" + lcdprint3(ENV_L1[0]);
         break;
       case 109:
         ENV_L2[0] = value;
-        line = "L1: ENV_L2=" + lcdprint3(ENV_L2[0]);
+        line = "L1:ENV_L2=" + lcdprint3(ENV_L2[0]);
         break;
       case 110:
         ENV_L3[0] = value;
-        line = "L1: ENV_L3=" + lcdprint3(ENV_L3[0]);
+        line = "L1:ENV_L3=" + lcdprint3(ENV_L3[0]);
         break;
       case 111:
         ENV_LSUS[0] = value;
-        line = "L1: ENV_LSUS=" + lcdprint3(ENV_LSUS[0]);
+        line = "L1:ENV_LSUS=" + lcdprint3(ENV_LSUS[0]);
         break;
       case 112:
         ENV_LEND[0] = value;
-        line = "L1: ENV_LEND=" + lcdprint3(ENV_LEND[0]);
+        line = "L1:ENV_LEND=" + lcdprint3(ENV_LEND[0]);
         break;
       case 113:
         opmenuoldal = 0;
         if (value == 0) {
 
-          loopsample[opmenuoldal] = false;
-          line = "loopsample" + String(opmenuoldal) + ": " + String(loopsample[opmenuoldal]);
+          loopsample[opmenuoldal] = false;        
         }
         if (value == 1) {
-          loopsample[opmenuoldal] = true;
-          line = "loopsample" + String(opmenuoldal) + ": " + String(loopsample[opmenuoldal]);
+          loopsample[opmenuoldal] = true;  
         }
+        line = "L1:Loop="+String(loopsample[opmenuoldal]);
         break;
       case 114:
         if (value == 0) {
@@ -1400,15 +1607,15 @@ void parametersysexchanged() {
         if (value == 4) {
           TVA_Slide = 20;
         }
-        line = "G: TVA_SLIDE=" + lcdprint3(TVA_Slide);
+        line = "G:TVA SLIDE=" + lcdprint3(TVA_Slide);
         break;
       case 115:
         PICHLFO[0] = value;
-        line = "L1: PICH_LFO=" + lcdprint3(PICHLFO[0]);
+        line = "L1:PICH LFO=" + lcdprint3(PICHLFO[0]);
         break;
       case 116:
         PICH_LFO_level[0] = value;
-        line = "L1: PICH_LFOL=" + lcdprint3(PICH_LFO_level[0]);
+        line = "L1:PICH LFOL=" + lcdprint3(PICH_LFO_level[0]);
         break;
       default:
         line = "No implemented" + String(localParameterByte) + " " + String(noteByte);
@@ -1419,114 +1626,114 @@ void parametersysexchanged() {
   if (localParameterByte == 2) {
     switch (noteByte) {
       case 0:
-        COARSE[1] = value;
-        line = "L2: COARSE=" + lcdprint3(COARSE[1]);
+        COARSE[1] = value;        
+        line = "L2:COARSE=" + notePrint(COARSE[1]) + "  ";
         notetune();
         break;
       case 1:
         FINE[1] = value;
-        line = "L2:  FINE=" + lcdprint3(FINE[1]);
+        line = "L2:FINE=" + lcdprint3(FINE[1]);
         notetune();
         break;
       case 2:
         KEYFollow[1] = value;
-        line = "L2: KEYFollow=" + lcdprint2(KEYFollow[1]);
+        line = "L2:KEYFLW=" + keyFollowPrint(KEYFollow[1]);
         notetune();
         break;
       case 4:
         TVA[1] = value;
-        line = "L2: TVA=" + lcdprint3(TVA[1]);
+        line = "L2:TVA ON=" + lcdprint3(TVA[1]);
         break;
       case 6:
         Waveform[1] = value;
         if (value == 0) {
-          line = "L2: Waveform=Square";
+          line = "L2:Wave=Sqr";
         }
         if (value == 1) {
-          line = "L2: Waveform=Sawtooth";
+          line = "L2:Wave=Saw";
         }
         break;
       case 7:
         opmenuoldal = 1;
-        PCMWaveNo[1] = value;
-        line = "L2: PCMWaveNo=" + lcdprint3(PCMWaveNo[1]);
+        PCMWaveNo[1] = value;       
+        line = "L2:W=" + pcmWavePrint(PCMWaveNo[1]);
         setPCMWave();
         break;
       case 8:
         PW[1] = value;
-        line = "L2: PW=" + lcdprint3(PW[1]);
+        line = "L2:PW=" + lcdprint3(PW[1]);
         break;
       case 10:
         PWMLFO[1] = value;
-        line = "L2: PWMLFO=" + lcdprint3(PWMLFO[1]);
+        line = "L2:PWM LFO=" + lcdprint3(PWMLFO[1]);
         break;
       case 11:
         PWMLFODepth[1] = value;
-        line = "L2: PLFODPT=" + lcdprint3(PWMLFODepth[1]);
+        line = "L2:PLFO Dpt=" + lcdprint3(PWMLFODepth[1]);
         break;
       case 13:
         tvf_cutoff[1] = value;
-        line = "L1: TVF_CUTOFF=" + lcdprint3(tvf_cutoff[1]);
+        line = "L2:TVF CUT=" + lcdprint3(tvf_cutoff[1]);
         break;
       case 14:
         tvf_reso[1] = value;
-        line = "L2: TVF_RESO=" + lcdprint3(tvf_reso[1]);
+        line = "L2:TVF RESO=" + lcdprint3(tvf_reso[1]);
         break;
       case 18:
         // Itt nincs float, nincs szorzás, csak nyers érték (0-127)
         tvf_env_depth[5] = value;
-        line = "L2 TVF Depth: " + String(value);
+        line = "L2:TVF Dpth=" + lcdprint3(value);
         break;
-      case 22: ENV_T1[5] = 100 - value; line = "L2: TVF_T1=" + lcdprint3(ENV_T1[5]); break;
-      case 23: ENV_T2[5] = 100 - value; line = "L2: TVF_T2=" + lcdprint3(ENV_T2[5]); break;
-      case 24: ENV_T3[5] = 100 - value; line = "L2: TVF_T3=" + lcdprint3(ENV_T3[5]); break;
-      case 25: ENV_T4[5] = 100 - value; line = "L2: TVF_T4=" + lcdprint3(ENV_T4[5]); break;
-      case 26: ENV_T5[5] = 100 - value; line = "L2: TVF_T5=" + lcdprint3(ENV_T5[5]); break;
-      case 27: ENV_L1[5] = value; line = "L2: TVF_L1=" + lcdprint3(ENV_L1[5]); break;
-      case 28: ENV_L2[5] = value; line = "L2: TVF_L2=" + lcdprint3(ENV_L2[5]); break;
-      case 29: ENV_L3[5] = value; line = "L2: TVF_L3=" + lcdprint3(ENV_L3[5]); break;
-      case 30: ENV_LSUS[5] = value; line = "L2: TVF_L4=" + lcdprint3(ENV_LSUS[5]); break;
-      case 31: ENV_LEND[5] = value; line = "L2: TVF_L5=" + lcdprint3(ENV_LEND[5]); break;
+      case 22: ENV_T1[5] = 100 - value; line = "L2:TVF_T1=" + lcdprint3(ENV_T1[5]); break;
+      case 23: ENV_T2[5] = 100 - value; line = "L2:TVF_T2=" + lcdprint3(ENV_T2[5]); break;
+      case 24: ENV_T3[5] = 100 - value; line = "L2:TVF_T3=" + lcdprint3(ENV_T3[5]); break;
+      case 25: ENV_T4[5] = 100 - value; line = "L2:TVF_T4=" + lcdprint3(ENV_T4[5]); break;
+      case 26: ENV_T5[5] = 100 - value; line = "L2:TVF_T5=" + lcdprint3(ENV_T5[5]); break;
+      case 27: ENV_L1[5] = value; line = "L2:TVF_L1=" + lcdprint3(ENV_L1[5]); break;
+      case 28: ENV_L2[5] = value; line = "L2:TVF_L2=" + lcdprint3(ENV_L2[5]); break;
+      case 29: ENV_L3[5] = value; line = "L2:TVF_L3=" + lcdprint3(ENV_L3[5]); break;
+      case 30: ENV_LSUS[5] = value; line = "L2:TVF_L4=" + lcdprint3(ENV_LSUS[5]); break;
+      case 31: ENV_LEND[5] = value; line = "L2:TVF_L5=" + lcdprint3(ENV_LEND[5]); break;
 
 
 
       case 32:
         TWFLFO[1] = value;
-        line = "L2: TWFLFO=" + lcdprint3(TWFLFO[1]);
+        line = "L2:TWF LFO=" + lcdprint3(TWFLFO[1]);
         break;
       case 33:
         TVF_LFO_level[1] = value;
-        line = "L2 TVFLFOL=" + lcdprint3(TVF_LFO_level[1]);
+        line = "L2:TVF LFOL=" + lcdprint3(TVF_LFO_level[1]);
         break;
       case 35:
         volume[1] = value;
-        line = "L2: Level=" + lcdprint3(volume[1]);
+        line = "L2:Level=" + lcdprint3(volume[1]);
         break;
       case 37:
         BiasPoint[1] = value;
-        line = "BiasPoint L2: " + lcdprint3(BiasPoint[1]);
+        line = "L2:BiasPnt=" + lcdprint3(BiasPoint[1]);
         notebias();
         break;
       case 38:
         BiasLevel[1] = value;
-        line = "L2: bieasLevel=" + lcdprint3(BiasLevel[1]);
+        line = "L2:BiasLevl=" + lcdprint3(BiasLevel[1]);
         notebias();
         break;
       case 39:
         ENV_T1[1] = 100 - value;
-        line = "L2: ENV_T1=" + lcdprint3(ENV_T1[1]);
+        line = "L2:ENV_T1=" + lcdprint3(ENV_T1[1]);
         break;
       case 40:
         ENV_T2[1] = 100 - value;
-        line = "L2: ENV_T2=" + lcdprint3(ENV_T2[1]);
+        line = "L2:ENV_T2=" + lcdprint3(ENV_T2[1]);
         break;
       case 41:
         ENV_T3[1] = 100 - value;
-        line = "L2: ENV_T3=" + lcdprint3(ENV_T3[1]);
+        line = "L2:ENV_T3=" + lcdprint3(ENV_T3[1]);
         break;
       case 42:
         ENV_T4[1] = 100 - value;
-        line = "L2: ENV_T4=" + lcdprint3(ENV_T4[1]);
+        line = "L2:ENV_T4=" + lcdprint3(ENV_T4[1]);
         break;
       case 43:
         /*
@@ -1535,15 +1742,15 @@ void parametersysexchanged() {
           Serial.println("SAMPLE END L2: " + String(sampleend[1]));
         */
         ENV_T5[1] = 100 - value;
-        line = "L2: ENV_T5=" + lcdprint3(ENV_T5[1]);
+        line = "L2:ENV_T5=" + lcdprint3(ENV_T5[1]);
         break;
       case 44:
         ENV_L1[1] = value;
-        line = "L2: ENV_L1=" + lcdprint3(ENV_L1[1]);
+        line = "L2:ENV_L1=" + lcdprint3(ENV_L1[1]);
         break;
       case 45:
         ENV_L2[1] = value;
-        line = "L2: ENV_L2=" + lcdprint3(ENV_L2[1]);
+        line = "L2:ENV_L2=" + lcdprint3(ENV_L2[1]);
         break;
       case 46:
         /*
@@ -1552,27 +1759,26 @@ void parametersysexchanged() {
           Serial.println("SAMPLE BEGIN L2: " + String(samplebegin[1]));
         */
         ENV_L3[1] = value;
-        line = "L2: ENV_L3=" + lcdprint3(ENV_L3[1]);
+        line = "L2:ENV_L3=" + lcdprint3(ENV_L3[1]);
         break;
       case 47:
         ENV_LSUS[1] = value;
-        line = "L2: ENV_LSUS=" + lcdprint3(ENV_LSUS[1]);
+        line = "L2:ENV_LSUS=" + lcdprint3(ENV_LSUS[1]);
         break;
       case 48:
         ENV_LEND[1] = value;
-        line = "L2: ENV_LEND=" + lcdprint3(ENV_LEND[1]);
+        line = "L2:ENV_LEND=" + lcdprint3(ENV_LEND[1]);
         break;
       case 49:
         opmenuoldal = 1;
         if (value == 0) {
 
-          loopsample[opmenuoldal] = false;
-          line = "loopsample" + String(opmenuoldal) + ": " + String(loopsample[opmenuoldal]);
+          loopsample[opmenuoldal] = false;       
         }
         if (value == 1) {
-          loopsample[opmenuoldal] = true;
-          line = "loopsample" + String(opmenuoldal) + ": " + String(loopsample[opmenuoldal]);
+          loopsample[opmenuoldal] = true; 
         }
+        line = "L2:Loop="+String(loopsample[opmenuoldal]);
         break;
       case 50:
         /*
@@ -1595,11 +1801,11 @@ void parametersysexchanged() {
         break;
       case 51:
         PICHLFO[1] = value;
-        line = "L2: PICH_LFO=" + lcdprint3(PICHLFO[1]);
+        line = "L2:PICH LFO=" + lcdprint3(PICHLFO[1]);
         break;
       case 52:
         PICH_LFO_level[1] = value;
-        line = "L2: PICH_LFOL=" + lcdprint3(PICH_LFO_level[1]);
+        line = "L2:PICH LFOL=" + lcdprint3(PICH_LFO_level[1]);
         break;
       case 74:
         STRUCTURE_L = value;
@@ -1623,46 +1829,46 @@ void parametersysexchanged() {
         break;
       case 89:
         LFO_Wave_Select[0] = value;
-        line = "LFO1_Wave=" + lcdprint3(LFO_Wave_Select[0]);
+        line = "LFO1 Wave=" + lcdprint3(LFO_Wave_Select[0]);
         updateLFOAdresses();
         break;
       case 90:
         lfofreq[0] = value;
-        line = " lfofreq0: " + lcdprint3(lfofreq[0]);
+        line = "LFO1 Freq: " + lcdprint3(lfofreq[0]);
         break;
       case 91:
         lfolevel[0] = value;
-        line = " lfofreq0: " + lcdprint3(lfolevel[0]);
+        line = "LFO1 Level: " + lcdprint3(lfolevel[0]);
         break;
       case 92:
         lfo2sync = value;
-        line = " lfo2sync: " + lcdprint3(lfo2sync);
+        line = "LFO2 Sync: " + lcdprint3(lfo2sync);
         break;
       case 93:
         LFO_Wave_Select[1] = value;
-        line = "LFO2_Wave=" + lcdprint3(LFO_Wave_Select[1]);
+        line = "LFO2 Wave=" + lcdprint3(LFO_Wave_Select[1]);
         updateLFOAdresses();
         break;
       case 94:
         lfofreq[1] = value;
-        line = " lfofreq1: " + lcdprint3(lfofreq[1]);
+        line = "LFO2 Freq: " + lcdprint3(lfofreq[1]);
         break;
       case 95:
         LFO_Delay[1] = value;
-        line = " LFO2_DELAY: " + lcdprint3(LFO_Delay[1]);
+        line = "LFO2 Delay: " + lcdprint3(LFO_Delay[1]);
         break;
       case 97:
         LFO_Wave_Select[2] = value;
-        line = "LFO3_Wave=" + lcdprint3(LFO_Wave_Select[2]);
+        line = "LFO3 Wave=" + lcdprint3(LFO_Wave_Select[2]);
         updateLFOAdresses();
         break;
       case 98:
         lfofreq[2] = value;
-        line = " lfofreq2: " + lcdprint3(lfofreq[2]);
+        line = "LFO3 Freq: " + lcdprint3(lfofreq[2]);
         break;
       case 99:
         LFO_Delay[2] = value;
-        line = " LFO3_DELAY: " + lcdprint3(LFO_Delay[2]);
+        line = "LFO3 Delay: " + lcdprint3(LFO_Delay[2]);
         break;
       case 101: // "Ceiling" - 0-tól 15-ig
         {
@@ -1685,30 +1891,54 @@ void parametersysexchanged() {
           if (stretch_val < 0.00001f) stretch_val = 0.00001f;
         }
         break;
-      case 106:
+      case 106: // BAL CSATORNA CONFIG (vagy a te számozásod szerinti megfelelő case)
         switch (value) {
-          case 0: maskLeft = 255;  LFOadress[6] = lfosine;     break; // A régi kedvenc (Standard)
-          case 1: maskLeft = 511;  LFOadress[6] = lfotriangle; break; // A régi kedvenc (Tri)
-          case 2: maskLeft = 383;  LFOadress[6] = lfosine;     break; // Egyedi méret (Stabil marad)
-          case 3: maskLeft = 383;  LFOadress[6] = lfotriangle; break;
-          case 4: maskLeft = 255;  LFOadress[6] = lfosine;     break; // Ez az 5-ösöd, ami most jó
-          case 5: maskLeft = 255;  LFOadress[6] = lfotriangle; break;
-          case 6: maskLeft = 127;  LFOadress[6] = lfosine;     break; // Ez a 7-esed, ami most jó
-          case 7: maskLeft = 127;  LFOadress[6] = lfotriangle; break;
-        }
-        memset(chorusbufferleft, 0, sizeof(chorusbufferleft));
-        chorusbufferindex = 0;
-        break;
+          case 0: // Standard Chorus
+            maskLeft = 255; LFOadress[6] = lfosine; feedbackAmountLeft = 0;
+            precomputedSweepLeft = 180; break;
 
+          case 1: // Mély Tri Chorus (512 buffer) - Telt, kattogásmentes
+            maskLeft = 511; LFOadress[6] = lfotriangle; feedbackAmountLeft = 0;
+            precomputedSweepLeft = 320; break;
+
+          case 2: // Mély Sine Chorus (512 buffer)
+            maskLeft = 511; LFOadress[6] = lfosine; feedbackAmountLeft = 0;
+            precomputedSweepLeft = 320; break;
+
+          case 3: // Standard Tri Chorus
+            maskLeft = 255; LFOadress[6] = lfotriangle; feedbackAmountLeft = 0;
+            precomputedSweepLeft = 180; break;
+
+          case 4: // Feedback Chorus (Sine)
+            maskLeft = 255; LFOadress[6] = lfosine; feedbackAmountLeft = 140;
+            precomputedSweepLeft = 180; break;
+
+          case 5: // Feedback Chorus (Tri)
+            maskLeft = 255; LFOadress[6] = lfotriangle; feedbackAmountLeft = 140;
+            precomputedSweepLeft = 180; break;
+
+          case 6: // Flanger (Sine) - Szuper-rövid sweep, éles süvítés
+            maskLeft = 255; LFOadress[6] = lfosine; feedbackAmountLeft = 225;
+            precomputedSweepLeft = 25; break;
+
+          case 7: // Flanger (Tri) - Szuper-rövid sweep, fémes karcolás
+            maskLeft = 255; LFOadress[6] = lfotriangle; feedbackAmountLeft = 225;
+            precomputedSweepLeft = 25; break;
+        }
+
+        memset(chorusbufferleft, 0, sizeof(chorusbufferleft));
+        chorusbufferindexLeft = 0;
+        lastInterpolatedLeft = 0;
+        break;
 
       case 107:
         // chorusRate=value;
         lfofreq[6] = value;
-        line = "L: Chorus RATE=" + lcdprint3(lfofreq[6]);
+        line = "L:ChorusRate=" + lcdprint3(lfofreq[6]);
         break;
       case 108:
         chorusLevelLeft = value;
-        line = "U: Chorus LEVEL=" + lcdprint3( chorusLevelLeft);
+        line = "L:ChorusLevl=" + lcdprint3(chorusLevelLeft);
         break;
       default:
         line = "No implemented" + String(localParameterByte) + " " + String(value);
@@ -1771,11 +2001,11 @@ void parametersysexchanged() {
         break;
       case 22:
         UKeyShift = value;
-        line = "U: KeyShift=" + lcdprint3(UKeyShift);
+        line = "U:KeyShift=" + lcdprint3(UKeyShift);
         break;
       case 23:
         LKeyShift = value;
-        line = "L: KeyShift=" + lcdprint3(LKeyShift);
+        line = "L:KeyShift=" + lcdprint3(LKeyShift);
         break;
       case 25:
         GLOBAL_TUNE = 300 + value;
@@ -1810,7 +2040,7 @@ void parametersysexchanged() {
             break;
         }//
         notetune();
-        line = "STEP WAVE PART=" + String(step);
+        //line = "STEP WAVE PART=" + String(step);
         line = "GLOBAL_TUNE=" + String(GLOBAL_TUNE);
         break;
       case 28:
@@ -1834,7 +2064,7 @@ void parametersysexchanged() {
             delay2time = 3;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "1. Small Hall";
+            line = "1.Small Hall";
             break;
 
           case 1:
@@ -1845,7 +2075,7 @@ void parametersysexchanged() {
             delay2time = 3;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "2. Medium Hall";
+            line = "2.Medium Hall";
             break;
 
           case 2:
@@ -1856,7 +2086,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "3. Large Hall";
+            line = "3.Large Hall";
             break;
 
           case 3:
@@ -1867,7 +2097,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "4. Chapel";
+            line = "4.Chapel";
             break;
 
           case 4:
@@ -1878,7 +2108,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 5;
-            line = "5. Box";
+            line = "5.Box";
             break;
 
           case 5:
@@ -1889,7 +2119,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "6. Small Metal Room";
+            line = "6.Small Metal Room";
             break;
 
           case 6:
@@ -1900,7 +2130,7 @@ void parametersysexchanged() {
             delay2time = 3;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "7. Small Room";
+            line = "7.Small Room";
             break;
 
           case 7:
@@ -1911,7 +2141,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "8. Room";
+            line = "8.Room";
             break;
 
           case 8:
@@ -1922,40 +2152,44 @@ void parametersysexchanged() {
             delay2time = 3;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "9. Medium Room";
+            line = "9.Medium Room";
             break;
 
           case 9:
             delaybuffersize = 8192;
-            reverbtime = 2213;
-            reverbtime2 = 2477;
+            reverbtime = 8192;;
+            reverbtime2 = 2048;
             delaytime = 1;
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "10. Medium Large Room";
+            line = "10.MedLarge Room";
+            processingStereoReverb = processingStereoReverb2;
             break;
 
           case 10:
             delaybuffersize = 8192;
-            reverbtime = 2803;
-            reverbtime2 = 3209;
-            delaytime = 2;
-            delay2time = 3;
+            reverbtime = 8192;
+            reverbtime2 = 2048;
+            delaytime = 1;
+            delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "11. Large Room";
+            line = "11.Large Room";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 11:
             delaybuffersize = 8192;
-            reverbtime = 2477;
-            reverbtime2 = 2477;
+            reverbtime = 8192;
+            reverbtime2 = 2048;
             delaytime = 1;
-            delay2time = 1;
+            delay2time = 2;
             reverblevel = 30;
-            reverbdiffusion = 1;
-            line = "12. Single Delay 102ms";
+            reverbdiffusion = 6;
+            processingStereoReverb = processingStereoReverb4;
+            line = "12.SgDelay 102ms";
+
             break;
 
           case 12:
@@ -1966,7 +2200,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 1;
-            line = "13. Cross Delay 180ms";
+            line = "13.CrDlay 180ms";
             break;
 
           case 13:
@@ -1977,7 +2211,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 2;
-            line = "14. Cross Delay 148-256msec";
+            line = "14.CrDlay: 256ms";
             break;
 
           case 14:
@@ -1988,7 +2222,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "15. Short Gate";
+            line = "15.Short Gate";
             break;
 
           case 15:
@@ -1999,7 +2233,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "16. Long Gate";
+            line = "16.Long Gate";
             break;
 
           case 16:
@@ -2011,7 +2245,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 35;
             reverbdiffusion = 5;
-            line = "17. Bright Hall";
+            line = "17.Bright Hall";
             break;
 
           case 17:
@@ -2023,7 +2257,7 @@ void parametersysexchanged() {
             delay2time = 3;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "18. Large Cave";
+            line = "18.Large Cave";
             break;
 
           case 18:
@@ -2035,7 +2269,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 3;
-            line = "19. Steel Pan";
+            line = "19.Steel Pan";
             break;
 
           case 19:
@@ -2047,7 +2281,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 0;
-            line = "20. Delay (248ms)";
+            line = "20.Delay (248ms)";
             break;
 
           case 20:
@@ -2059,7 +2293,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 0;
-            line = "21. Delay 338ms";
+            line = "21.Delay 338ms";
             break;
 
           case 21:
@@ -2071,7 +2305,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 1;
-            line = "22. Cross Delay (157ms)";
+            line = "22.CrDelay 157ms";
             break;
 
           case 22:
@@ -2083,7 +2317,7 @@ void parametersysexchanged() {
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 1;
-            line = "23. Cross Delay (252ms)";
+            line = "23.CrDelay 252ms";
             break;
 
           case 23:
@@ -2095,7 +2329,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 1;
-            line = "24. Cross Delay (274-137ms)";
+            line = "24.CrDelay 274ms";
             break;
 
           case 24:
@@ -2107,7 +2341,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 20;
             reverbdiffusion = 7;
-            line = "25. Gate Reverb";
+            line = "25.Gate Reverb";
             break;
 
           case 25:
@@ -2119,7 +2353,7 @@ void parametersysexchanged() {
             delay2time = 4;
             reverblevel = 35;
             reverbdiffusion = 4; // Közepes diffúzió, hogy tisztább legyen az ív
-            line = "26. Reverse Gate (360ms)";
+            line = "26.RevGate 360ms";
             break;
 
           case 26:
@@ -2131,7 +2365,7 @@ void parametersysexchanged() {
             delay2time = 3;
             reverblevel = 40;   // Kissé kiemelve, hogy a duzzadás teteje igazi csúcspont legyen
             reverbdiffusion = 5;
-            line = "27. Reverse Gate (460ms)";
+            line = "27.RevGate 460ms";
             break;
 
           case 27:
@@ -2143,7 +2377,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 0;
-            line = "28. Slap back short";
+            line = "28.Slap back short";
             break;
 
           case 28:
@@ -2155,7 +2389,7 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 0;
-            line = "29. Slap back mid";
+            line = "29.Slapback mid";
             break;
 
           case 29:
@@ -2167,19 +2401,19 @@ void parametersysexchanged() {
             delay2time = 1;
             reverblevel = 30;
             reverbdiffusion = 0;
-            line = "30. Slap back long";
+            line = "30.Slapback long";
             break;
 
           case 30:
             // Twisted space - Modulált, kísérleti térhatás
-           delaybuffersize = 8192;
+            delaybuffersize = 8192;
             reverbtime = 3299;
             reverbtime2 = 4909;
             delaytime = 1;
             delay2time = 2;
             reverblevel = 30;
             reverbdiffusion = 6;
-            line = "31. Twisted space";
+            line = "31.Twisted space";
             break;
 
           case 31:
@@ -2191,7 +2425,7 @@ void parametersysexchanged() {
             delay2time = 3;
             reverblevel = 20;
             reverbdiffusion = 7;
-            line = "32. Space";
+            line = "32.Space";
             break;
 
 
@@ -2242,22 +2476,22 @@ void parametersysexchanged() {
 }
 
 //-------------------------------REVERB-DELAY EFFECT LEFT----------------------------------------
-/*
-  int32_t atlag = 0;
-  int16_t x = 0;
-  int32_t atlag2 = 0;
-  int16_t x2 = 0;
 
-  void processingStereoReverb() {
+int32_t atlag = 0;
+int16_t x = 0;
+int32_t atlag2 = 0;
+int16_t x2 = 0;
+
+
+void processingStereoReverb2() {
   // 1. Kiolvasás a bufferekből
   int16_t delayedL = delaybuffer[delaybufferindex];
   int16_t delayedR = delaybuffer2[delaybufferindex2];
 
-  // 2. Bemenet + Kereszt-visszacsatolás (itt történik a sztereó varázslat)
+  // 2. Bemenet + Kereszt-visszacsatolás
   int16_t inputL = bufferbe[0];
   int16_t inputR = bufferbe[1];
 
-  // A delayedR >> 2 és delayedL >> 2 azt jelenti, hogy 25% átszivárog a másik oldalra
   bufferbe[0] = inputL + delayedL + (delayedR >> 2);
   bufferbe[1] = inputR + delayedR + (delayedL >> 2);
 
@@ -2268,17 +2502,20 @@ void parametersysexchanged() {
   if (delaystep >= delaytime) {
     int16_t resL = atlag / delaystep;
 
-    // 1. LIMITER (Hogy ne gerjedjen be a kereszt-feedback miatt sem)
+    // 1. LIMITER
     if (resL > 16384) resL = 16384 + (resL - 16384) / 2;
     else if (resL < -16384) resL = -16384 + (resL + 16384) / 2;
 
-    // 2. REVERB DIFFUSION (A régi fix (3*új+régi)/4 helyett)
+    // 2. REVERB DIFFUSION
     x = ((resL * (8 - reverbdiffusion)) + (x * reverbdiffusion)) >> 3;
 
     delaybuffer[delaybufferindex] = x;
     atlag = 0;
+
+    // TETSZŐLEGES BUFFERMÉRET KÖRBEÉRÉSE:
     delaybufferindex++;
-    delaybufferindex &= (reverbtime - 1);
+    if (delaybufferindex >= reverbtime) delaybufferindex = 0;
+
     delaystep = 0;
   }
 
@@ -2298,124 +2535,21 @@ void parametersysexchanged() {
 
     delaybuffer2[delaybufferindex2] = x2;
     atlag2 = 0;
+
+    // TETSZŐLEGES BUFFERMÉRET KÖRBEÉRÉSE:
     delaybufferindex2++;
-    delaybufferindex2 &= (reverbtime2 - 1);
+    if (delaybufferindex2 >= reverbtime2) delaybufferindex2 = 0;
+
     delay2step = 0;
   }
-  }
-*/
+}
+
 //-------------------------------REVERB-DELAY EFFECT STEREO----------------------------------------Majdnem jó
-/*
-  int32_t atlag = 0;
-  int16_t x = 0;
-  int32_t atlag2 = 0;
-  int16_t x2 = 0;
 
-  void processingStereoReverb() {
-  // 1. Kiolvasás a meglévő bufferekből
-  int16_t delayedL = delaybuffer[delaybufferindex];
-  int16_t delayedR = delaybuffer2[delaybufferindex2];
 
-  // 2. Bemeneti minták elmentése
-  int16_t inputL = bufferbe[0];
-  int16_t inputR = bufferbe[1];
 
-  // FÁZIS-INVERTÁLT KERESZT-FEEDBACK (Kimeneti keverés)
-  int16_t wetL = inputL + delayedL + (delayedR >> 2); // +25% Jobb
-  int16_t wetR = inputR + delayedR - (delayedL >> 2); // -25% Bal (fázisfordítás)
 
-  // --- BAL OLDAL SZÁMÍTÁSA ---
-  atlag += (wetL * reverblevel) >> 6;
-  delaystep++;
-
-  if (delaystep >= delaytime) {
-    int16_t resL = atlag / delaystep;
-
-    // Limiter
-    if (resL > 16384) resL = 16384 + (resL - 16384) / 2;
-    else if (resL < -16384) resL = -16384 + (resL + 16384) / 2;
-
-    // All-pass diffúzió (Bal)
-    int16_t ap_in = resL;
-    int16_t ap_out = -ap_in + x;
-    x = ap_in + ((x * (reverbdiffusion & 0x07)) >> 3);
-    x = (x * 7) >> 3; // 12% Damping/csillapítás
-
-    delaybuffer[delaybufferindex] = ap_out;
-    atlag = 0;
-
-    // Pontos indexelés prím számokhoz (NINCS BITMASZK)
-    delaybufferindex++;
-    if (delaybufferindex >= reverbtime) {
-      delaybufferindex = 0;
-    }
-    delaystep = 0;
-  }
-
-  // --- JOBB OLDAL SZÁMÍTÁSA ---
-  atlag2 += (wetR * reverblevel) >> 6;
-  delay2step++;
-
-  if (delay2step >= delay2time) {
-    int16_t resR = atlag2 / delay2step;
-
-    // Limiter (Jobb)
-    if (resR > 16384) resR = 16384 + (resR - 16384) / 2;
-    else if (resR < -16384) resR = -16384 + (resR + 16384) / 2;
-
-    // All-pass diffúzió (Jobb)
-    int16_t ap_in2 = resR;
-    int16_t ap_out2 = ap_in2 - x2;
-    x2 = ap_in2 + ((x2 * (reverbdiffusion & 0x07)) >> 3);
-    x2 = (x2 * 7) >> 3; // 12% Damping/csillapítás
-
-    delaybuffer2[delaybufferindex2] = ap_out2;
-    atlag2 = 0;
-
-    // Pontos indexelés a jobb oldalra is
-    delaybufferindex2++;
-    if (delaybufferindex2 >= reverbtime2) {
-      delaybufferindex2 = 0;
-    }
-    delay2step = 0;
-  }
-
-  // 3. KIMENETI PUFFER FRISSÍTÉSE
-  bufferbe[0] = wetL;
-  bufferbe[1] = wetR;
-  }
-
-  void reverbleft() {
-  int16_t delayedSample = delaybuffer[delaybufferindex];
-  bufferbe[0] += delayedSample;
-  atlag += (bufferbe[0] * reverblevel) >> 6;
-  delaystep++;
-
-  if (delaystep >= delaytime) {
-    int16_t newSample = atlag / delaystep;
-
-    // 1. LIMITER (Puha vágás, hogy ne gerjedjen be)
-    if (newSample > 16384) newSample = 16384 + (newSample - 16384) / 2;
-    else if (newSample < -16384) newSample = -16384 + (newSample + 16384) / 2;
-
-    // 2. DIFFUSION (Ez simítja el a limiter esetleges éleit is)
-    x = ((newSample * (8 - reverbdiffusion)) + (x * reverbdiffusion)) >> 3;
-
-    delaybuffer[delaybufferindex] = x;
-    atlag = 0;
-    delaybufferindex++;
-    delaystep = 0;
-  }
-  delaybufferindex &= (reverbtime - 1);
-  }
-*/
-
-int32_t atlag = 0;
-int16_t x = 0;
-int32_t atlag2 = 0;
-int16_t x2 = 0;
-
-void processingStereoReverb() {
+void processingStereoReverb3() {
   // 1. Kiolvasás a meglévő bufferekből
   int16_t delayedL = delaybuffer[delaybufferindex];
   int16_t delayedR = delaybuffer2[delaybufferindex2];
@@ -2497,7 +2631,70 @@ void processingStereoReverb() {
   bufferbe[1] = wetR;
 }
 
-void reverbleft() {
+//Schroeder-Moorer típusú "Plate" / "Dense Chamber
+// ------------------------------- REVERB MOTOR 3 (DENSE PLATE) ----------------------------------------
+// Globális állapotváltozók az All-Pass diffúzióhoz
+int16_t ap_stateL = 0;
+int16_t ap_stateR = 0;
+
+void processingStereoReverb4() {
+  // 1. KIOLVASÁS A PUFFERBŐL
+  int16_t delayedL = delaybuffer[delaybufferindex];
+  int16_t delayedR = delaybuffer2[delaybufferindex2];
+
+  int16_t inputL = bufferbe[0];
+  int16_t inputR = bufferbe[1];
+
+  // 2. ELSŐDLEGES DIFFÚZIÓ (Input All-Pass Filter - "Elkeni" a belépő tranzienseket)
+  int16_t diffL = inputL - (ap_stateL >> 1);
+  ap_stateL = inputL + (ap_stateL >> 1);
+
+  int16_t diffR = inputR - (ap_stateR >> 1);
+  ap_stateR = inputR + (ap_stateR >> 1);
+
+  // 3. REVERB DIFFUSION / LPF A HUROKBAN (A természetes magashang-elnyelésért)
+  x = ((delayedL * (8 - reverbdiffusion)) + (x * reverbdiffusion)) >> 3;
+  x2 = ((delayedR * (8 - reverbdiffusion)) + (x2 * reverbdiffusion)) >> 3;
+
+  // 4. KERESZT-VISSZACSATOLÁSI HUROK (0..100 SKÁLÁRA ILLESZTVE)
+  // A /100 helyett a gyors bitshiftes közelítést használjuk: (* reverblevel) >> 6 (ahol 64 ~ 100%)
+  // Így a 100-as poti állásnál dús, élethű, hosszan csengő visszacsatolást kapsz!
+  int32_t feedL = diffL + ((x2 * reverblevel) >> 6);
+  int32_t feedR = diffR + ((x * reverblevel) >> 6);
+
+  // Soft Limiter a hurokban (Garantálja, hogy 100-as potinál se gerjedjen be)
+  if (feedL > 16384) feedL = 16384 + (feedL - 16384) / 2;
+  else if (feedL < -16384) feedL = -16384 + (feedL + 16384) / 2;
+
+  if (feedR > 16384) feedR = 16384 + (feedR - 16384) / 2;
+  else if (feedR < -16384) feedR = -16384 + (feedR + 16384) / 2;
+
+  // 5. PUFFER ÍRÁS ÉS PRÍM MÉRERTŰ INDEXELÉS
+  delaybuffer[delaybufferindex] = (int16_t)feedL;
+  delaybufferindex++;
+  if (delaybufferindex >= reverbtime) delaybufferindex = 0;
+
+  delaybuffer2[delaybufferindex2] = (int16_t)feedR;
+  delaybufferindex2++;
+  if (delaybufferindex2 >= reverbtime2) delaybufferindex2 = 0;
+
+  // 6. KIMENETI KEVERÉS (0..100-as POTI SKÁLA)
+  // A reverblevel = 100-nál a Wet jel 100%-os hangerővel keveredik a száraz hanghoz!
+  int32_t wetL = (x * reverblevel) >> 6;
+  int32_t wetR = (x2 * reverblevel) >> 6;
+
+  int32_t outL = inputL + wetL;
+  int32_t outR = inputR + wetR;
+
+  // Kimeneti Limiter a túlhajtás ellen
+  if (outL > 32767) outL = 32767; else if (outL < -32768) outL = -32768;
+  if (outR > 32767) outR = 32767; else if (outR < -32768) outR = -32768;
+
+  bufferbe[0] = (int16_t)outL;
+  bufferbe[1] = (int16_t)outR;
+}
+/*
+  void reverbleft() {
   int16_t delayedSample = delaybuffer[delaybufferindex];
   bufferbe[0] += delayedSample;
   atlag += (bufferbe[0] * reverblevel) >> 6;
@@ -2519,9 +2716,9 @@ void reverbleft() {
     delaystep = 0;
   }
   delaybufferindex &= (reverbtime - 1);
-}
+  }
 
-void reverbright() {
+  void reverbright() {
   int16_t delayedSample2 = delaybuffer2[delaybufferindex2];
   bufferbe[1] = bufferbe[1] + delayedSample2;
   atlag2 += (bufferbe[1] * reverblevel) >> 6;
@@ -2543,96 +2740,94 @@ void reverbright() {
     delay2step = 0;
   }
   delaybufferindex2 &= (reverbtime2 - 1);
-}
-
-
-//--------------------------CHORUS LEFT (OPTIMALIZÁLT)------------------------------
+  }
+*/
+//--------------------------CHORUS LEFT (MAXIMÁLISAN OPTIMALIZÁLT)------------------------------
 void chorusleft() {
-  //  if (maskLeft == 0) return;
-
-  uint32_t indexLarge = lfoarrayindex[6];
-  uint16_t i1 = (indexLarge >> 23) & 511;
-  uint16_t i2 = (i1 + 1) & 511;
-  uint16_t lfoFraction = (indexLarge >> 15) & 0xFF;
-
-  int32_t v1 = (int32_t)(*(LFOadress[6] + i1));
-  int32_t v2 = (int32_t)(*(LFOadress[6] + i2));
-  uint32_t rawLFO = v1 + (((v2 - v1) * lfoFraction) >> 8);
-
+  // 1. LFO GYORS KIOLVASÁS (Interpoláció nélkül, közvetlen mutatóval - kb. 10 CPU órajel megtakarítás!)
+  uint16_t i1 = (lfoarrayindex[6] >> 23) & 511;
+  uint16_t rawLFO = *(LFOadress[6] + i1);
   lfoarrayindex[6] += (lfofreq[6] << 14);
 
-  // --- A "RÉGI JÓ" RECEPT SKÁLÁZÁSA ---
-  // A maszk 75%-át engedjük csak bejárni (mint a régi 384/512 arányod)
-  uint32_t depthLimit = (maskLeft * 3) >> 2;
-  uint32_t depthLFO = (rawLFO * depthLimit) >> 16;
+  int16_t inSample = bufferbe[0];
+
+  // 2. DELAY SZÁMÍTÁS (Előre kiszámolt precomputedSweep használatával!)
+  uint32_t depthLFO = (rawLFO * precomputedSweepLeft) >> 16;
   uint8_t fraction = (rawLFO & 0xFF);
 
-  chorusbufferleft[chorusbufferindex] = bufferbe[0];
+  // 3. PUFFER ÍRÁS + FEEDBACK (Túlcsordulás elleni védelem elágazásmentesen)
+  int32_t inputWithFb = (int32_t)inSample + ((lastInterpolatedLeft * feedbackAmountLeft) >> 8);
+  if ((int16_t)inputWithFb != inputWithFb) { // Szoftveres váratlan tüskék elleni gyors vágás
+    inputWithFb = (inputWithFb > 0) ? 32767 : -32768;
+  }
+  chorusbufferleft[chorusbufferindexLeft] = (int16_t)inputWithFb;
 
-  uint16_t idx1 = (chorusbufferindex - depthLFO) & maskLeft;
+  // 4. INTERPOLÁLT BEOLVASÁS (A delay puffer kapja a pontos interpolációt)
+  uint16_t idx1 = (chorusbufferindexLeft - depthLFO) & maskLeft;
   uint16_t idx2 = (idx1 + 1) & maskLeft;
 
   int16_t s1 = chorusbufferleft[idx1];
   int16_t s2 = chorusbufferleft[idx2];
-
   int16_t interpolated = s1 + (((s2 - s1) * fraction) >> 8);
 
-  // Kimenet: Közvetlen az interpolált jelet használjuk a harapáshoz
+  lastInterpolatedLeft = interpolated;
+
+  // 5. KEVERÉS (A száraz jel eredeti erejével, a Flanger nem lesz halk!)
   int32_t chorusPart = (interpolated * chorusLevelLeft) >> 8;
-  int32_t out = (int32_t)bufferbe[0] + chorusPart;
+  int32_t out = inSample + chorusPart;
 
-  atlagchorus0 = (interpolated + atlagchorus0) >> 1;
+  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & maskLeft;
 
+  // 6. TÚLCSORDULÁS-VÉDELEM
   if (out > 32767) out = 32767;
   else if (out < -32768) out = -32768;
 
   bufferbe[0] = (int16_t)out;
-  chorusbufferindex = (chorusbufferindex + 1) & maskLeft;
 }
-
 //--------------------------CHORUS RIGHT (OPTIMALIZÁLT)------------------------------
+
+//--------------------------CHORUS RIGHT (MAXIMÁLISAN OPTIMALIZÁLT)------------------------------
 void chorusright() {
-  // if (maskRight == 0) return;
-
-  uint32_t indexLarge = lfoarrayindex[7];
-  uint16_t i1 = (indexLarge >> 23) & 511;
-  uint16_t i2 = (i1 + 1) & 511;
-  uint16_t lfoFraction = (indexLarge >> 15) & 0xFF;
-
-  int32_t v1 = (int32_t)(*(LFOadress[7] + i1));
-  int32_t v2 = (int32_t)(*(LFOadress[7] + i2));
-  uint32_t rawLFO = v1 + (((v2 - v1) * lfoFraction) >> 8);
-
+  // 1. LFO GYORS KIOLVASÁS (Interpoláció nélkül)
+  uint16_t i1 = (lfoarrayindex[7] >> 23) & 511;
+  uint16_t rawLFO = *(LFOadress[7] + i1);
   lfoarrayindex[7] += (lfofreq[7] << 14);
 
-  // --- A "RÉGI JÓ" RECEPT SKÁLÁZÁSA ---
-  uint32_t depthLimit = (maskRight * 3) >> 2;
-  uint32_t depthLFO = (rawLFO * depthLimit) >> 16;
+  int16_t inSample = bufferbe[1];
+
+  // 2. DELAY SZÁMÍTÁS (Precomputed sweep használatával)
+  uint32_t depthLFO = (rawLFO * precomputedSweepRight) >> 16;
   uint8_t fraction = (rawLFO & 0xFF);
 
-  chorusbufferright[chorusbufferindex2] = bufferbe[1];
+  // 3. PUFFER ÍRÁS + FEEDBACK
+  int32_t inputWithFb = (int32_t)inSample + ((lastInterpolatedRight * feedbackAmountRight) >> 8);
+  if ((int16_t)inputWithFb != inputWithFb) {
+    inputWithFb = (inputWithFb > 0) ? 32767 : -32768;
+  }
+  chorusbufferright[chorusbufferindexRight] = (int16_t)inputWithFb;
 
-  uint16_t idx1 = (chorusbufferindex2 - depthLFO) & maskRight;
+  // 4. INTERPOLÁLT BEOLVASÁS (A hangmintára)
+  uint16_t idx1 = (chorusbufferindexRight - depthLFO) & maskRight;
   uint16_t idx2 = (idx1 + 1) & maskRight;
 
   int16_t s1 = chorusbufferright[idx1];
   int16_t s2 = chorusbufferright[idx2];
-
   int16_t interpolated = s1 + (((s2 - s1) * fraction) >> 8);
 
+  lastInterpolatedRight = interpolated;
+
+  // 5. KEVERÉS
   int32_t chorusPart = (interpolated * chorusLevelRight) >> 8;
-  int32_t out = (int32_t)bufferbe[1] + chorusPart;
+  int32_t out = inSample + chorusPart;
 
-  atlagchorus1 = (interpolated + atlagchorus1) >> 1;
+  chorusbufferindexRight = (chorusbufferindexRight + 1) & maskRight;
 
+  // 6. TÚLCSORDULÁS-VÉDELEM
   if (out > 32767) out = 32767;
   else if (out < -32768) out = -32768;
 
   bufferbe[1] = (int16_t)out;
-  chorusbufferindex2 = (chorusbufferindex2 + 1) & maskRight;
 }
-
-
 //---------------------------Flanger-------------------------------------
 /*
   void flangerright() {
@@ -3089,77 +3284,34 @@ void LoadPatch(const byte* storedPatch) {
   LCD_ON = true;
 }
 
+// 48 ELEMŰRE BŐVÍTETT PATCH TÁBLÁZAT (32 DEMO + 16 USER)
+const byte* patchTable[48] = {
+  // --- DEMO HANGSZÍNEK (0 - 31) ---
+  storedpach1,  storedpach2,  storedpach3,  storedpach4,
+  storedpach5,  storedpach6,  storedpach7,  storedpach8,
+  storedpach9,  storedpach10, storedpach11, storedpach12,
+  storedpach13, storedpach14, storedpach15, storedpach16,
+  storedpach17, storedpach18, storedpach19, storedpach20,
+  storedpach21, storedpach22, storedpach23, storedpach24,
+  storedpach25, storedpach26, storedpach27, storedpach28,
+  storedpach29, storedpach30, storedpach31, storedpach32,
+
+  // --- USER HANGSZÍNEK (32 - 47) ---
+  // Kezdőértékként az első 16 demó patch alapjaival
+  storedpach33,  storedpach34,  storedpach35,  storedpach4,
+  storedpach5,  storedpach6,  storedpach7,  storedpach8,
+  storedpach9,  storedpach10, storedpach11, storedpach12,
+  storedpach13, storedpach14, storedpach15, storedpach16
+};
+
 void handleProgramChange(byte channel, byte number) {
-  //Serial.print("Program Change érkezett: "); Serial.println(number);
-  prognumber = number;
-  switch (prognumber) {
-    case 0:
-      LoadPatch(storedpach1);
-      break;
-    case 1:
-      LoadPatch(storedpach2);
-      break;
-    case 2:
-      LoadPatch(storedpach3);
-      break;
-    case 3:
-      LoadPatch(storedpach4);
-      break;
-    case 4:
-      LoadPatch(storedpach5);
-      break;
-    case 5:
-      LoadPatch(storedpach6);
-      break;
-    case 6:
-      LoadPatch(storedpach7);
-      break;
-    case 7:
-      LoadPatch(storedpach8);
-      break;
-    case 8:
-      LoadPatch(storedpach9);
-      break;
-    case 9:
-      LoadPatch(storedpach10);
-      break;
-    case 10:
-      LoadPatch(storedpach11);
-      break;
-    case 11:
-      LoadPatch(storedpach12);
-      break;
-    case 12:
-      LoadPatch(storedpach13);
-      break;
-    case 13:
-      LoadPatch(storedpach14);
-      break;
-    case 14:
-      LoadPatch(storedpach15);
-      break;
-    case 15:
-      LoadPatch(storedpach16);
-      break;
-    case 16:
-      LoadPatch(storedpach17);
-      break;
-    case 17:
-      LoadPatch(storedpach18);
-      break;
-    case 18:
-      LoadPatch(storedpach19);
-      break;
-    case 19:
-      LoadPatch(storedpach20);
-      break;
-    case 20:
-      LoadPatch(storedpach21);
-      break;
-    default:
-      Serial.println("Nincs ilyen tárolt patch!");
-      break;
+  if (number < 48) {
+    prognumber = number;
+    LoadPatch(patchTable[prognumber]);
+  } else {
+    Serial.println("Nincs ilyen tárolt patch!");
   }
+
   patchbeginscreen();
 }
 
