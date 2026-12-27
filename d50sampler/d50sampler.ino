@@ -144,6 +144,26 @@ void processingStereoReverb2();
 void processingStereoReverb3();
 void processingStereoReverb4();
 void (*processingStereoReverb)() = processingStereoReverb2;
+
+void chorusleft1(void);
+void chorusleft2(void);
+void flangerleft1(void);
+void flangerleft2(void);
+void fbchorusleft1(void);
+void tremololeft1(void);
+void chtremololeft1(void);
+void dimensionleft1(void);
+void (*chorusleft)(void) = chorusleft1;
+void chorusright1(void);
+void chorusright2(void);
+void flangerright1(void);
+void flangerright2(void);
+void fbchorusright1(void);
+void tremoloright1(void);
+void chtremoloright1(void);
+void dimensionright1(void);
+void (*chorusright)(void) = chorusright1;
+
 //ujcucckorus
 
 // --- BAL CSATORNA VÁLTOZÓI ---
@@ -383,13 +403,15 @@ void notebias() {
   for (int j = 0; j < 4; j++) {
     int point = BiasPoint[j];
     int level = BiasLevel[j];
+    bool up = (point >= 64);
+    point = up ? (point - 64) * 2 : point * 2;
 
     for (int i = 0; i < 128; i++) {
       int result = 12;
       int diff = 0;
 
       // 1. Távolság meghatározása (D-50 irányultság szerint)
-      if (point < 64) {
+      if (!up) {
         if (i < point) diff = point - i;
       } else {
         if (i > point) diff = i - point;
@@ -402,12 +424,7 @@ void notebias() {
         } else if (level == 0) {
           result = 0;  // Azonnali némítás (Hard Split)
         } else {
-          // A szorzót (slope) a kívánt meredekséghez igazítjuk
-          // Level 11-nél a slope = 4.
-          // A számítás: (diff * 4) / 32 -> minden 8. billentyűnél veszítünk 1 egység hangerőt.
-          // Ez azt jelenti, hogy 96 billentyű (8 oktáv!) kell a teljes elnémuláshoz.
           int slope = (12 - level) * 4;
-
           result = 12 - ((diff * slope) >> 5);
         }
       }
@@ -772,12 +789,12 @@ const char* noteNames[] = {"C ", "C#", "D ", "D#", "E ", "F ", "F#", "G ", "G#",
 
 String notePrint(byte val) {
   if (val > 127) val = 127;
-  
+
   byte noteIndex = val % 12;
   int octave = (val / 12) + 1; // 0 = C1, 127 = G10
-  
+
   String res = String(noteNames[noteIndex]) + String(octave);
-  
+
   // Hogy a kijelzőn mindig fix szélességű (pl. 4 karakter) legyen a kiírás:
   while (res.length() < 4) {
     res += " ";
@@ -787,17 +804,17 @@ String notePrint(byte val) {
 
 // A Roland D-50 Key Follow mind a 17 állása (0..16)
 const char* keyFollowNames[] = {
-  "-1", "-1/2", "-1/4", "Fixed", 
-  "1/8", "1/4", "3/8", "1/2", 
-  "5/8", "3/4", "7/8", "Normal", 
+  "-1", "-1/2", "-1/4", "Fixed",
+  "1/8", "1/4", "3/8", "1/2",
+  "5/8", "3/4", "7/8", "Normal",
   "5/4", "3/2", "2", "s1", "s2"
 };
 
 String keyFollowPrint(byte val) {
   if (val > 16) val = 16; // Biztonsági korlát
-  
+
   String res = String(keyFollowNames[val]);
-  
+
   // Kitöltjük szóközökkel, hogy fix szélességű (pl. 6 karakter) legyen
   while (res.length() < 6) {
     res += " ";
@@ -977,7 +994,7 @@ void parametersysexchanged() {
         }
         break;
       case 7:
-        PCMWaveNo[2] = value;        
+        PCMWaveNo[2] = value;
         line = "U1:W=" + pcmWavePrint(PCMWaveNo[2]);
         opmenuoldal = 2;
         setPCMWave();
@@ -1096,12 +1113,12 @@ void parametersysexchanged() {
         if (value == 0) {
 
           loopsample[opmenuoldal] = false;
-          
+
         }
         if (value == 1) {
           loopsample[opmenuoldal] = true;
         }
-        line = "U1:Loop="+String(loopsample[opmenuoldal]);
+        line = "U1:Loop=" + String(loopsample[opmenuoldal]);
         break;
       case 51:
         PICHLFO[2] = value;
@@ -1273,12 +1290,12 @@ void parametersysexchanged() {
         opmenuoldal = 3;
         if (value == 0) {
 
-          loopsample[opmenuoldal] = false;          
+          loopsample[opmenuoldal] = false;
         }
         if (value == 1) {
-          loopsample[opmenuoldal] = true;          
+          loopsample[opmenuoldal] = true;
         }
-        line = "U2:Loop="+String(loopsample[opmenuoldal]);
+        line = "U2:Loop=" + String(loopsample[opmenuoldal]);
         break;
       case 115:
         PICHLFO[3] = value;
@@ -1379,42 +1396,44 @@ void parametersysexchanged() {
       case 42: // JOBB CSATORNA CONFIG
         switch (value) {
           case 0: // Standard Chorus
-            maskRight = 255; LFOadress[7] = lfosine; feedbackAmountRight = 0;
-            precomputedSweepRight = 180; break;
+            chorusright = chorusright1;
+            break;
 
-          case 1: // Mély Tri Chorus (512 buffer) - Biztonságos Sweep, ZERO KATTOGÁS!
-            maskRight = 511; LFOadress[7] = lfotriangle; feedbackAmountRight = 0;
-            precomputedSweepRight = 320; break;
+          case 1: // Standard2 Chorus
+            chorusright = chorusright2;
+            break;
 
-          case 2: // Mély Sine Chorus (512 buffer)
-            maskRight = 511; LFOadress[7] = lfosine; feedbackAmountRight = 0;
-            precomputedSweepRight = 320; break;
+          case 2: // Flanger1
+            chorusright = flangerright1;
+            break;
 
-          case 3: // Standard Tri Chorus
-            maskRight = 255; LFOadress[7] = lfotriangle; feedbackAmountRight = 0;
-            precomputedSweepRight = 180; break;
+          case 3: // Flanger2
+            chorusright = flangerright2;
+            break;
 
-          case 4: // Feedback Chorus (Sine)
-            maskRight = 255; LFOadress[7] = lfosine; feedbackAmountRight = 140;
-            precomputedSweepRight = 180; break;
+          case 4: // FbChorus
+            chorusright = fbchorusright1;
+            break;
 
-          case 5: // Feedback Chorus (Tri)
-            maskRight = 255; LFOadress[7] = lfotriangle; feedbackAmountRight = 140;
-            precomputedSweepRight = 180; break;
+          case 5: // Tremolo
+            chorusright = tremoloright1;
+            break;
 
-          case 6: // Flanger (Sine) - Rövid, dögös sweep + magas FB!
-            maskRight = 255; LFOadress[7] = lfosine; feedbackAmountRight = 225;
-            precomputedSweepRight = 25; break;
+          case 6: // ChTremolo
+            chorusright = chtremoloright1;
+            break;
 
-          case 7: // Flanger (Tri) - Rövid, dögös sweep + magas FB!
-            maskRight = 255; LFOadress[7] = lfotriangle; feedbackAmountRight = 225;
-            precomputedSweepRight = 25; break;
+          case 7: // Dimension
+            chorusright = dimensionright1;
+            break;
+
+          default:
+            chorusright = chorusright1;
+            break;
         }
-
-        memset(chorusbufferright, 0, sizeof(chorusbufferright));
-        chorusbufferindexRight = 0;
-        lastInterpolatedRight = 0;
         break;
+
+
       case 43:
         lfofreq[7] = value;
         line = "U:ChorusRate=" + lcdprint3(lfofreq[7]);
@@ -1429,7 +1448,7 @@ void parametersysexchanged() {
         break;
       case 64:
         COARSE[0] = value;
-        line = "L1:COARSE=" + notePrint(COARSE[0]);    
+        line = "L1:COARSE=" + notePrint(COARSE[0]);
         notetune();
         break;
       case 65:
@@ -1458,7 +1477,7 @@ void parametersysexchanged() {
         break;
       case 71:
 
-        PCMWaveNo[0] = value;        
+        PCMWaveNo[0] = value;
         line = "L1:W=" + pcmWavePrint(PCMWaveNo[0]);
         opmenuoldal = 0;
         setPCMWave();
@@ -1584,12 +1603,12 @@ void parametersysexchanged() {
         opmenuoldal = 0;
         if (value == 0) {
 
-          loopsample[opmenuoldal] = false;        
+          loopsample[opmenuoldal] = false;
         }
         if (value == 1) {
-          loopsample[opmenuoldal] = true;  
+          loopsample[opmenuoldal] = true;
         }
-        line = "L1:Loop="+String(loopsample[opmenuoldal]);
+        line = "L1:Loop=" + String(loopsample[opmenuoldal]);
         break;
       case 114:
         if (value == 0) {
@@ -1626,7 +1645,7 @@ void parametersysexchanged() {
   if (localParameterByte == 2) {
     switch (noteByte) {
       case 0:
-        COARSE[1] = value;        
+        COARSE[1] = value;
         line = "L2:COARSE=" + notePrint(COARSE[1]) + "  ";
         notetune();
         break;
@@ -1655,7 +1674,7 @@ void parametersysexchanged() {
         break;
       case 7:
         opmenuoldal = 1;
-        PCMWaveNo[1] = value;       
+        PCMWaveNo[1] = value;
         line = "L2:W=" + pcmWavePrint(PCMWaveNo[1]);
         setPCMWave();
         break;
@@ -1773,12 +1792,12 @@ void parametersysexchanged() {
         opmenuoldal = 1;
         if (value == 0) {
 
-          loopsample[opmenuoldal] = false;       
+          loopsample[opmenuoldal] = false;
         }
         if (value == 1) {
-          loopsample[opmenuoldal] = true; 
+          loopsample[opmenuoldal] = true;
         }
-        line = "L2:Loop="+String(loopsample[opmenuoldal]);
+        line = "L2:Loop=" + String(loopsample[opmenuoldal]);
         break;
       case 50:
         /*
@@ -1891,46 +1910,45 @@ void parametersysexchanged() {
           if (stretch_val < 0.00001f) stretch_val = 0.00001f;
         }
         break;
-      case 106: // BAL CSATORNA CONFIG (vagy a te számozásod szerinti megfelelő case)
+      case 106: // BAL CSATORNA CONFIG
         switch (value) {
           case 0: // Standard Chorus
-            maskLeft = 255; LFOadress[6] = lfosine; feedbackAmountLeft = 0;
-            precomputedSweepLeft = 180; break;
+            chorusleft = chorusleft1;
+            break;
 
-          case 1: // Mély Tri Chorus (512 buffer) - Telt, kattogásmentes
-            maskLeft = 511; LFOadress[6] = lfotriangle; feedbackAmountLeft = 0;
-            precomputedSweepLeft = 320; break;
+          case 1: // Standard2 Chorus
+            chorusleft = chorusleft2;
+            break;
 
-          case 2: // Mély Sine Chorus (512 buffer)
-            maskLeft = 511; LFOadress[6] = lfosine; feedbackAmountLeft = 0;
-            precomputedSweepLeft = 320; break;
+          case 2: //Flanger1
+            chorusleft = flangerleft1;
+            break;
 
-          case 3: // Standard Tri Chorus
-            maskLeft = 255; LFOadress[6] = lfotriangle; feedbackAmountLeft = 0;
-            precomputedSweepLeft = 180; break;
+          case 3: //Flanger2
+            chorusleft = flangerleft2;
+            break;
 
-          case 4: // Feedback Chorus (Sine)
-            maskLeft = 255; LFOadress[6] = lfosine; feedbackAmountLeft = 140;
-            precomputedSweepLeft = 180; break;
+          case 4: //FbChorus
+            chorusleft = fbchorusleft1;
+            break;
 
-          case 5: // Feedback Chorus (Tri)
-            maskLeft = 255; LFOadress[6] = lfotriangle; feedbackAmountLeft = 140;
-            precomputedSweepLeft = 180; break;
+          case 5: //Tremolo
+            chorusleft = tremololeft1;
+            break;
 
-          case 6: // Flanger (Sine) - Szuper-rövid sweep, éles süvítés
-            maskLeft = 255; LFOadress[6] = lfosine; feedbackAmountLeft = 225;
-            precomputedSweepLeft = 25; break;
+          case 6: // ChTremolo
+            chorusleft = chtremololeft1;
+            break;
 
-          case 7: // Flanger (Tri) - Szuper-rövid sweep, fémes karcolás
-            maskLeft = 255; LFOadress[6] = lfotriangle; feedbackAmountLeft = 225;
-            precomputedSweepLeft = 25; break;
+          case 7: // Dimension
+            chorusleft = dimensionleft1;
+            break;
+
+          default:
+            chorusleft = chorusleft1;
+            break;
         }
-
-        memset(chorusbufferleft, 0, sizeof(chorusbufferleft));
-        chorusbufferindexLeft = 0;
-        lastInterpolatedLeft = 0;
         break;
-
       case 107:
         // chorusRate=value;
         lfofreq[6] = value;
@@ -2065,6 +2083,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "1.Small Hall";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 1:
@@ -2076,6 +2095,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "2.Medium Hall";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 2:
@@ -2087,6 +2107,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "3.Large Hall";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 3:
@@ -2098,6 +2119,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "4.Chapel";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 4:
@@ -2109,6 +2131,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 5;
             line = "5.Box";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 5:
@@ -2120,6 +2143,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "6.Small Metal Room";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 6:
@@ -2131,6 +2155,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "7.Small Room";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 7:
@@ -2142,6 +2167,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "8.Room";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 8:
@@ -2153,6 +2179,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "9.Medium Room";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 9:
@@ -2201,6 +2228,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 1;
             line = "13.CrDlay 180ms";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 13:
@@ -2209,9 +2237,10 @@ void parametersysexchanged() {
             reverbtime2 = 6037;
             delaytime = 1;
             delay2time = 2;
-            reverblevel = 30;
+            reverblevel = 54;
             reverbdiffusion = 2;
             line = "14.CrDlay: 256ms";
+            processingStereoReverb = processingStereoReverb4;
             break;
 
           case 14:
@@ -2223,6 +2252,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "15.Short Gate";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 15:
@@ -2234,6 +2264,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 6;
             line = "16.Long Gate";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 16:
@@ -2243,9 +2274,10 @@ void parametersysexchanged() {
             reverbtime2 = 3571;
             delaytime = 1;
             delay2time = 1;
-            reverblevel = 35;
+            reverblevel = 60;
             reverbdiffusion = 5;
             line = "17.Bright Hall";
+            processingStereoReverb = processingStereoReverb4;
             break;
 
           case 17:
@@ -2255,9 +2287,10 @@ void parametersysexchanged() {
             reverbtime2 = 7451;
             delaytime = 2;
             delay2time = 3;
-            reverblevel = 30;
+            reverblevel = 60;
             reverbdiffusion = 6;
             line = "18.Large Cave";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 18:
@@ -2267,9 +2300,10 @@ void parametersysexchanged() {
             reverbtime2 = 1249;
             delaytime = 1;
             delay2time = 1;
-            reverblevel = 30;
+            reverblevel = 50;
             reverbdiffusion = 3;
             line = "19.Steel Pan";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 19:
@@ -2282,6 +2316,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 0;
             line = "20.Delay (248ms)";
+            processingStereoReverb = processingStereoReverb2;
             break;
 
           case 20:
@@ -2294,6 +2329,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 0;
             line = "21.Delay 338ms";
+            processingStereoReverb = processingStereoReverb2;
             break;
 
           case 21:
@@ -2306,6 +2342,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 1;
             line = "22.CrDelay 157ms";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 22:
@@ -2318,6 +2355,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 1;
             line = "23.CrDelay 252ms";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 23:
@@ -2330,6 +2368,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 1;
             line = "24.CrDelay 274ms";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 24:
@@ -2342,6 +2381,7 @@ void parametersysexchanged() {
             reverblevel = 20;
             reverbdiffusion = 7;
             line = "25.Gate Reverb";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 25:
@@ -2354,6 +2394,7 @@ void parametersysexchanged() {
             reverblevel = 35;
             reverbdiffusion = 4; // Közepes diffúzió, hogy tisztább legyen az ív
             line = "26.RevGate 360ms";
+            processingStereoReverb = processingStereoReverb3;;
             break;
 
           case 26:
@@ -2366,6 +2407,7 @@ void parametersysexchanged() {
             reverblevel = 40;   // Kissé kiemelve, hogy a duzzadás teteje igazi csúcspont legyen
             reverbdiffusion = 5;
             line = "27.RevGate 460ms";
+            processingStereoReverb = processingStereoReverb3;
             break;
 
           case 27:
@@ -2378,6 +2420,7 @@ void parametersysexchanged() {
             reverblevel = 30;
             reverbdiffusion = 0;
             line = "28.Slap back short";
+            processingStereoReverb = processingStereoReverb4;
             break;
 
           case 28:
@@ -2387,9 +2430,10 @@ void parametersysexchanged() {
             reverbtime2 = 2213;
             delaytime = 1;
             delay2time = 1;
-            reverblevel = 30;
+            reverblevel = 50;
             reverbdiffusion = 0;
             line = "29.Slapback mid";
+            processingStereoReverb = processingStereoReverb4;
             break;
 
           case 29:
@@ -2399,9 +2443,10 @@ void parametersysexchanged() {
             reverbtime2 = 3803;
             delaytime = 1;
             delay2time = 1;
-            reverblevel = 30;
+            reverblevel = 50;
             reverbdiffusion = 0;
             line = "30.Slapback long";
+            processingStereoReverb = processingStereoReverb4;
             break;
 
           case 30:
@@ -2411,9 +2456,10 @@ void parametersysexchanged() {
             reverbtime2 = 4909;
             delaytime = 1;
             delay2time = 2;
-            reverblevel = 30;
-            reverbdiffusion = 6;
+            reverblevel = 55;
+            reverbdiffusion = 4;
             line = "31.Twisted space";
+            processingStereoReverb = processingStereoReverb4;
             break;
 
           case 31:
@@ -2423,9 +2469,10 @@ void parametersysexchanged() {
             reverbtime2 = 8191;
             delaytime = 2;
             delay2time = 3;
-            reverblevel = 20;
-            reverbdiffusion = 7;
+            reverblevel = 60;
+            reverbdiffusion = 4;
             line = "32.Space";
+            processingStereoReverb = processingStereoReverb4;
             break;
 
 
@@ -2742,143 +2789,774 @@ void processingStereoReverb4() {
   delaybufferindex2 &= (reverbtime2 - 1);
   }
 */
-//--------------------------CHORUS LEFT (MAXIMÁLISAN OPTIMALIZÁLT)------------------------------
-void chorusleft() {
-  // 1. LFO GYORS KIOLVASÁS (Interpoláció nélkül, közvetlen mutatóval - kb. 10 CPU órajel megtakarítás!)
-  uint16_t i1 = (lfoarrayindex[6] >> 23) & 511;
-  uint16_t rawLFO = *(LFOadress[6] + i1);
-  lfoarrayindex[6] += (lfofreq[6] << 14);
 
+//--------------------------CHORUS LEFT 1 (8 kórus külön kód)------------------------------
+void chorusleft1() {
   int16_t inSample = bufferbe[0];
+  uint32_t depth = (uint32_t)chorusLevelLeft;
+  if (depth > 127) depth = 127;
 
-  // 2. DELAY SZÁMÍTÁS (Előre kiszámolt precomputedSweep használatával!)
-  uint32_t depthLFO = (rawLFO * precomputedSweepLeft) >> 16;
-  uint8_t fraction = (rawLFO & 0xFF);
-
-  // 3. PUFFER ÍRÁS + FEEDBACK (Túlcsordulás elleni védelem elágazásmentesen)
-  int32_t inputWithFb = (int32_t)inSample + ((lastInterpolatedLeft * feedbackAmountLeft) >> 8);
-  if ((int16_t)inputWithFb != inputWithFb) { // Szoftveres váratlan tüskék elleni gyors vágás
-    inputWithFb = (inputWithFb > 0) ? 32767 : -32768;
+  if (depth == 0) {
+    chorusbufferleft[chorusbufferindexLeft] = inSample;
+    chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+    bufferbe[0] = inSample;
+    return;
   }
-  chorusbufferleft[chorusbufferindexLeft] = (int16_t)inputWithFb;
 
-  // 4. INTERPOLÁLT BEOLVASÁS (A delay puffer kapja a pontos interpolációt)
-  uint16_t idx1 = (chorusbufferindexLeft - depthLFO) & maskLeft;
-  uint16_t idx2 = (idx1 + 1) & maskLeft;
+  // Kicsit lassabb, kerekített (cosine-szerű) belső LFO a "nyávogás" helyett
+  static uint32_t chorusPhase1 = 0;
+  chorusPhase1 += (lfofreq[6] << 12);
 
-  int16_t s1 = chorusbufferleft[idx1];
-  int16_t s2 = chorusbufferleft[idx2];
-  int16_t interpolated = s1 + (((s2 - s1) * fraction) >> 8);
+  uint8_t p = (chorusPhase1 >> 24) & 0xFF;
+  uint16_t tri = (p < 128) ? (p << 1) : ((255 - p) << 1); // 0..254
+  // Parabolikus lágyítás (olcsó, nincs tábla): 0..65536 körül
+  uint32_t lfo = (uint32_t)tri * (512 - tri);
+  if (lfo > 65535) lfo = 65535;
 
-  lastInterpolatedLeft = interpolated;
+  chorusbufferleft[chorusbufferindexLeft] = inSample;
 
-  // 5. KEVERÉS (A száraz jel eredeti erejével, a Flanger nem lesz halk!)
-  int32_t chorusPart = (interpolated * chorusLevelLeft) >> 8;
-  int32_t out = inSample + chorusPart;
+  // Rövidebb, feszesebb delay-ablak (ensemble / D-50 jelleg a 2-es tágas tér helyett)
+  uint32_t sweep = (depth * 96) >> 7; // 0..96
+  uint32_t d1 = 36 + ((lfo * sweep) >> 16);
 
-  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & maskLeft;
+  uint16_t idx1 = (chorusbufferindexLeft - d1) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
 
-  // 6. TÚLCSORDULÁS-VÉDELEM
+  int32_t wet = chorusbufferleft[idx1] +
+                (((chorusbufferleft[(idx1 + 1) & 511] - chorusbufferleft[idx1]) * frac) >> 8);
+
+  // Tiszta megmarad, de a kórus aránya illeszkedik a 2-eshez (csak 1 tap -> kicsit erősebb súly)
+  int32_t wetMix = (wet * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+
   if (out > 32767) out = 32767;
   else if (out < -32768) out = -32768;
 
   bufferbe[0] = (int16_t)out;
 }
-//--------------------------CHORUS RIGHT (OPTIMALIZÁLT)------------------------------
 
-//--------------------------CHORUS RIGHT (MAXIMÁLISAN OPTIMALIZÁLT)------------------------------
-void chorusright() {
-  // 1. LFO GYORS KIOLVASÁS (Interpoláció nélkül)
-  uint16_t i1 = (lfoarrayindex[7] >> 23) & 511;
-  uint16_t rawLFO = *(LFOadress[7] + i1);
-  lfoarrayindex[7] += (lfofreq[7] << 14);
+void chorusleft2() {
+  int16_t inSample = bufferbe[0];
+  uint32_t depth = (uint32_t)chorusLevelLeft;
+  if (depth > 127) depth = 127;
 
-  int16_t inSample = bufferbe[1];
-
-  // 2. DELAY SZÁMÍTÁS (Precomputed sweep használatával)
-  uint32_t depthLFO = (rawLFO * precomputedSweepRight) >> 16;
-  uint8_t fraction = (rawLFO & 0xFF);
-
-  // 3. PUFFER ÍRÁS + FEEDBACK
-  int32_t inputWithFb = (int32_t)inSample + ((lastInterpolatedRight * feedbackAmountRight) >> 8);
-  if ((int16_t)inputWithFb != inputWithFb) {
-    inputWithFb = (inputWithFb > 0) ? 32767 : -32768;
+  if (depth == 0) {
+    chorusbufferleft[chorusbufferindexLeft] = inSample;
+    chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+    bufferbe[0] = inSample;
+    return;
   }
-  chorusbufferright[chorusbufferindexRight] = (int16_t)inputWithFb;
 
-  // 4. INTERPOLÁLT BEOLVASÁS (A hangmintára)
-  uint16_t idx1 = (chorusbufferindexRight - depthLFO) & maskRight;
-  uint16_t idx2 = (idx1 + 1) & maskRight;
+  static uint32_t chorusPhase2 = 0;
+  chorusPhase2 += (lfofreq[6] << 13);
 
-  int16_t s1 = chorusbufferright[idx1];
-  int16_t s2 = chorusbufferright[idx2];
-  int16_t interpolated = s1 + (((s2 - s1) * fraction) >> 8);
+  uint8_t p = (chorusPhase2 >> 24) & 0xFF;
+  uint16_t lfo = (p < 128) ? (p << 9) : ((255 - p) << 9);
 
-  lastInterpolatedRight = interpolated;
+  chorusbufferleft[chorusbufferindexLeft] = inSample;
 
-  // 5. KEVERÉS
-  int32_t chorusPart = (interpolated * chorusLevelRight) >> 8;
-  int32_t out = inSample + chorusPart;
+  uint32_t sweep1 = (depth * 156) >> 7;
+  uint32_t sweep2 = (depth * 204) >> 7;
 
-  chorusbufferindexRight = (chorusbufferindexRight + 1) & maskRight;
+  uint32_t d1 = 70 + ((lfo * sweep1) >> 16);
+  uint32_t d2 = 185 + (((65535 - lfo) * sweep2) >> 16);
 
-  // 6. TÚLCSORDULÁS-VÉDELEM
+  uint16_t idx1 = (chorusbufferindexLeft - d1) & 511;
+  uint16_t idx2 = (chorusbufferindexLeft - d2) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t s1 = chorusbufferleft[idx1] +
+               (((chorusbufferleft[(idx1 + 1) & 511] - chorusbufferleft[idx1]) * frac) >> 8);
+  int32_t s2 = chorusbufferleft[idx2] +
+               (((chorusbufferleft[(idx2 + 1) & 511] - chorusbufferleft[idx2]) * frac) >> 8);
+
+  int32_t wet = (s1 + s2) >> 1;
+
+  // Tiszta megmarad, de a kórus már nem kap dupla felezést
+  int32_t wetMix = (wet * (int32_t)depth) >> 6; // 2x erősebb wet a >>7-hez képest
+  int32_t out = ((int32_t)inSample + wetMix);
+  out = (out * 3) >> 2; // enyhe headroom-megőrzés (ha clippel, cseréld >> 1-re)
+
+  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[0] = (int16_t)out;
+}
+
+void flangerleft1() {
+  int16_t inSample = bufferbe[0];
+  uint32_t depth = (uint32_t)chorusLevelLeft;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferleft[chorusbufferindexLeft] = inSample;
+    chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+    lastInterpolatedLeft = 0;
+    bufferbe[0] = inSample;
+    return;
+  }
+
+  static uint32_t flangerPhase1 = 0;
+  flangerPhase1 += (lfofreq[6] << 12);
+
+  uint8_t p = (flangerPhase1 >> 24) & 0xFF;
+  uint16_t lfo = (p < 128) ? (p << 9) : ((255 - p) << 9); // 0..65280 háromszög
+
+  // Enyhe feedback, a depth-tel arányosan (max ~128/256, ne sípoljon be)
+  int32_t fbAmt = (int32_t)depth; // 0..127
+  int32_t fb = ((int32_t)lastInterpolatedLeft * fbAmt) >> 8;
+
+  int32_t wr = (int32_t)inSample + fb;
+  if (wr > 32767) wr = 32767;
+  else if (wr < -32768) wr = -32768;
+  chorusbufferleft[chorusbufferindexLeft] = (int16_t)wr;
+
+  // Kicsit távolabbi/lágyabb flanger-ablak (24..144 minta)
+  uint32_t sweep = (depth * 120) >> 7;
+  uint32_t delay = 24 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexLeft - delay) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t interp = chorusbufferleft[idx1] +
+                   (((chorusbufferleft[(idx1 + 1) & 511] - chorusbufferleft[idx1]) * frac) >> 8);
+  lastInterpolatedLeft = (int16_t)interp;
+
+  // Tiszta + depth-vezérelt wet (a 2-esnél visszafogottabb, „szalagosabb” arány)
+  int32_t wetMix = (interp * (int32_t)depth) >> 7;
+  int32_t out = ((int32_t)inSample + wetMix);
+  out = (out * 3) >> 2;
+
+  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[0] = (int16_t)out;
+}
+
+void flangerleft2() {
+  int16_t inSample = bufferbe[0];
+  uint32_t depth = (uint32_t)chorusLevelLeft;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferleft[chorusbufferindexLeft] = inSample;
+    chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+    lastInterpolatedLeft = 0;
+    bufferbe[0] = inSample;
+    return;
+  }
+
+  static uint32_t flangerPhase2 = 0;
+  flangerPhase2 += (lfofreq[6] << 13);
+
+  uint8_t p = (flangerPhase2 >> 24) & 0xFF;
+  uint16_t lfo = (p < 128) ? (p << 9) : ((255 - p) << 9); // 0..65280 háromszög
+
+  // Erősebb feedback a "jet" fésűszűrőhöz (max ~190/256 környéke)
+  int32_t fbAmt = (int32_t)((depth * 190) >> 7);
+  int32_t fb = ((int32_t)lastInterpolatedLeft * fbAmt) >> 8;
+
+  int32_t wr = (int32_t)inSample + fb;
+  if (wr > 32767) wr = 32767;
+  else if (wr < -32768) wr = -32768;
+  chorusbufferleft[chorusbufferindexLeft] = (int16_t)wr;
+
+  // Szűkebb, mélyebb flanger-tartomány (8..96 minta)
+  uint32_t sweep = (depth * 88) >> 7;
+  uint32_t delay = 8 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexLeft - delay) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t interp = chorusbufferleft[idx1] +
+                   (((chorusbufferleft[(idx1 + 1) & 511] - chorusbufferleft[idx1]) * frac) >> 8);
+  lastInterpolatedLeft = (int16_t)interp;
+
+  // Kicsit harapósabb wet arány az 1-eshez képest
+  int32_t wetMix = (interp * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[0] = (int16_t)out;
+}
+
+void fbchorusleft1() {
+  int16_t inSample = bufferbe[0];
+  uint32_t depth = (uint32_t)chorusLevelLeft;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferleft[chorusbufferindexLeft] = inSample;
+    chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+    lastInterpolatedLeft = 0;
+    bufferbe[0] = inSample;
+    return;
+  }
+
+  static uint32_t fbChorusPhase = 0;
+  fbChorusPhase += (lfofreq[6] << 12);
+
+  uint8_t p = (fbChorusPhase >> 24) & 0xFF;
+  uint16_t lfo = (p < 128) ? (p << 9) : ((255 - p) << 9); // 0..65280 háromszög
+
+  // Óvatos feedback (max ~110/256), hogy chorus-jellegű maradjon, ne gerjedjen
+  int32_t fbAmt = (int32_t)((depth * 110) >> 7);
+  int32_t fb = ((int32_t)lastInterpolatedLeft * fbAmt) >> 8;
+
+  int32_t wr = (int32_t)inSample + fb;
+  if (wr > 32767) wr = 32767;
+  else if (wr < -32768) wr = -32768;
+  chorusbufferleft[chorusbufferindexLeft] = (int16_t)wr;
+
+  // Tágabb kórus-ablak (60..220 minta)
+  uint32_t sweep = (depth * 160) >> 7;
+  uint32_t delay = 60 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexLeft - delay) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t interp = chorusbufferleft[idx1] +
+                   (((chorusbufferleft[(idx1 + 1) & 511] - chorusbufferleft[idx1]) * frac) >> 8);
+  lastInterpolatedLeft = (int16_t)interp;
+
+  // Tiszta megmarad + depth-vezérelt wet
+  int32_t wetMix = (interp * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[0] = (int16_t)out;
+}
+
+void tremololeft1() {
+  int16_t inSample = bufferbe[0];
+  uint32_t depth = (uint32_t)chorusLevelLeft;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    bufferbe[0] = inSample;
+    return;
+  }
+
+  static uint32_t tremPhase = 0;
+  tremPhase += (lfofreq[6] << 13);
+
+  uint8_t p = (tremPhase >> 24) & 0xFF;
+  uint16_t tri = (p < 128) ? (p << 1) : ((255 - p) << 1); // 0..254
+
+  // 0..255 mélység -> gain 256..(256 - depth*2)
+  uint32_t d256 = (depth * 255) / 127; // ha akarod, (depth * 2) is jó, csak clampeld
+  int32_t mod = ((int32_t)tri * (int32_t)d256) >> 8;
+  int32_t gain = 256 - mod; // 1..256
+
+  int32_t out = ((int32_t)inSample * gain) >> 8;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[0] = (int16_t)out;
+}
+
+void chtremololeft1() {
+  int16_t inSample = bufferbe[0];
+  uint32_t depth = (uint32_t)chorusLevelLeft;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferleft[chorusbufferindexLeft] = inSample;
+    chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+    bufferbe[0] = inSample;
+    return;
+  }
+
+  static uint32_t chTremPhase = 0;
+  chTremPhase += (lfofreq[6] << 13);
+
+  uint8_t p = (chTremPhase >> 24) & 0xFF;
+  uint16_t tri = (p < 128) ? (p << 1) : ((255 - p) << 1); // 0..254
+  uint16_t lfo = (uint16_t)tri << 8; // 0..65024
+
+  chorusbufferleft[chorusbufferindexLeft] = inSample;
+
+  // Enyhe kórus-delay (40..136 minta)
+  uint32_t sweep = (depth * 96) >> 7;
+  uint32_t delay = 40 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexLeft - delay) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t wet = chorusbufferleft[idx1] +
+                (((chorusbufferleft[(idx1 + 1) & 511] - chorusbufferleft[idx1]) * frac) >> 8);
+
+  int32_t wetMix = (wet * (int32_t)depth) >> 7;
+  int32_t mixed = (int32_t)inSample + wetMix;
+
+  // Tremoló gain (0..255 depth -> max ~75% vágás, hogy ne legyen túl durva)
+  uint32_t d256 = (depth * 192) >> 7;
+  int32_t gain = 256 - ((tri * (int32_t)d256) >> 8);
+  if (gain < 64) gain = 64;
+
+  int32_t out = (mixed * gain) >> 8;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[0] = (int16_t)out;
+}
+
+void dimensionleft1() {
+  int16_t inSample = bufferbe[0];
+  uint32_t depth = (uint32_t)chorusLevelLeft;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferleft[chorusbufferindexLeft] = inSample;
+    chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+    bufferbe[0] = inSample;
+    return;
+  }
+
+  static uint32_t dimPhase = 0;
+  dimPhase += (lfofreq[6] << 12);
+
+  uint8_t p = (dimPhase >> 24) & 0xFF;
+  uint16_t tri = (p < 128) ? (p << 1) : ((255 - p) << 1); // 0..254
+  uint16_t lfo1 = (uint16_t)tri << 8;
+  uint16_t lfo2 = 65535 - lfo1; // ellenfázisú pár
+
+  chorusbufferleft[chorusbufferindexLeft] = inSample;
+
+  // Feszesebb, térhatású delay-tartomány (90..170 és 210..290 minta)
+  uint32_t sweep = (depth * 80) >> 7;
+  uint32_t d1 = 90 + ((lfo1 * sweep) >> 16);
+  uint32_t d2 = 210 + ((lfo2 * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexLeft - d1) & 511;
+  uint16_t idx2 = (chorusbufferindexLeft - d2) & 511;
+  uint8_t frac1 = (lfo1 >> 8) & 0xFF;
+  uint8_t frac2 = (lfo2 >> 8) & 0xFF;
+
+  int32_t s1 = chorusbufferleft[idx1] +
+               (((chorusbufferleft[(idx1 + 1) & 511] - chorusbufferleft[idx1]) * frac1) >> 8);
+  int32_t s2 = chorusbufferleft[idx2] +
+               (((chorusbufferleft[(idx2 + 1) & 511] - chorusbufferleft[idx2]) * frac2) >> 8);
+
+  int32_t wet = (s1 + s2) >> 1;
+  int32_t wetMix = (wet * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexLeft = (chorusbufferindexLeft + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[0] = (int16_t)out;
+}
+
+//----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+//--------------------------CHORUS RIGHT (MAXIMÁLISAN OPTIMALIZÁLT)------------------------------
+
+
+//--------------------------CHORUS RIGHT (8 kórus külön kód)------------------------------
+void chorusright1() {
+  int16_t inSample = bufferbe[1];
+  uint32_t depth = (uint32_t)chorusLevelRight;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferright[chorusbufferindexRight] = inSample;
+    chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+    bufferbe[1] = inSample;
+    return;
+  }
+
+  static uint32_t chorusPhaseR1 = 0x80000000; // 180° sztereó eltolás a balhoz képest
+  chorusPhaseR1 += (lfofreq[7] << 12);
+
+  uint8_t p = (chorusPhaseR1 >> 24) & 0xFF;
+  uint16_t tri = (p < 128) ? (p << 1) : ((255 - p) << 1);
+  uint32_t lfo = (uint32_t)tri * (512 - tri);
+  if (lfo > 65535) lfo = 65535;
+
+  chorusbufferright[chorusbufferindexRight] = inSample;
+
+  uint32_t sweep = (depth * 96) >> 7;
+  uint32_t d1 = 36 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexRight - d1) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t wet = chorusbufferright[idx1] +
+                (((chorusbufferright[(idx1 + 1) & 511] - chorusbufferright[idx1]) * frac) >> 8);
+
+  int32_t wetMix = (wet * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+
   if (out > 32767) out = 32767;
   else if (out < -32768) out = -32768;
 
   bufferbe[1] = (int16_t)out;
 }
-//---------------------------Flanger-------------------------------------
-/*
-  void flangerright() {
-  // --- 1. LFO ÉS SEBESSÉG (lfofreq[1]) ---
-  uint32_t currentPhase = lfoarrayindex[1];
-  // Az LFO sebességét az lfofreq[1] határozza meg
-  lfoarrayindex[1] += (lfofreq[1] << 13);
 
-  lfovalue[1] = *(LFOadress[1] + (currentPhase >> 23));
-  uint8_t fraction = (currentPhase >> 15) & 0xFF; // Törtrész az interpolációhoz
+void chorusright2() {
+  int16_t inSample = bufferbe[1];
+  uint32_t depth = (uint32_t)chorusLevelRight;
+  if (depth > 127) depth = 127;
 
-  // --- 2. INDEXEK KISZÁMÍTÁSA ---
-  // A Flangerhez rövid eltolás kell (lfovalue-t oszthatod, ha túl mély)
-  int32_t baseIdx = (int32_t)chorusbufferindex2 - (lfovalue[1] >> 1);
-
-  // Biztonságos körbefordulás (modulo vagy if helyett)
-  while (baseIdx < 0) baseIdx += chorusbuffersize2;
-  uint16_t idx1 = (uint16_t)baseIdx % chorusbuffersize2;
-  uint16_t idx2 = (idx1 + 1) % chorusbuffersize2;
-
-  // --- 3. INTERPOLÁCIÓ ---
-  int16_t s1 = chorusbufferright[idx1];
-  int16_t s2 = chorusbufferright[idx2];
-  int16_t delayedSample = s1 + (((s2 - s1) * fraction) >> 8);
-
-  // --- 4. FEEDBACK (flangeFeedback) ---
-  // flangeFeedback értéke: 0 - 200 (255 felett begerjedhet!)
-  int32_t feedbackSignal = (delayedSample * flangeFeedback) >> 8;
-  int32_t inputToBuffer = bufferbe[1] + feedbackSignal;
-
-  // Limiter (védelem a recsegés ellen)
-  if (inputToBuffer > 32767) inputToBuffer = 32767;
-  else if (inputToBuffer < -32768) inputToBuffer = -32768;
-
-  // Beírás a pufferbe
-  chorusbufferright[chorusbufferindex2] = (int16_t)inputToBuffer;
-
-  // Puffer index léptetése (Vigyázz a -1-re, ha nem 2 hatványa a méret!)
-  chorusbufferindex2++;
-  if (chorusbufferindex2 >= chorusbuffersize2) chorusbufferindex2 = 0;
-
-  // --- 5. MIX SZINT (flangeLevel) ÉS SZŰRÉS ---
-  // flangeLevel értéke: 0 (tiszta hang) - 255 (csak az effekt)
-  // Megtartottam a te kedvenc atlag-szűrődet is:
-  atlagchorus1 += (((delayedSample * flangeLevel) >> 8) + atlagchorus1) >> 1;
-
-  // Végső kimenet: Eredeti jel + Szűrt effektelt jel
-  bufferbe[1] = bufferbe[1] + atlagchorus1;
-  atlagchorus1 = atlagchorus1 >> 1;
+  if (depth == 0) {
+    chorusbufferright[chorusbufferindexRight] = inSample;
+    chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+    bufferbe[1] = inSample;
+    return;
   }
-*/
+
+  static uint32_t chorusPhaseR2 = 0x40000000;
+  chorusPhaseR2 += (lfofreq[7] << 13);
+
+  uint8_t p = (chorusPhaseR2 >> 24) & 0xFF;
+  uint16_t lfo = (p < 128) ? (p << 9) : ((255 - p) << 9);
+
+  chorusbufferright[chorusbufferindexRight] = inSample;
+
+  uint32_t sweep1 = (depth * 156) >> 7;
+  uint32_t sweep2 = (depth * 204) >> 7;
+
+  uint32_t d1 = 70 + ((lfo * sweep1) >> 16);
+  uint32_t d2 = 185 + (((65535 - lfo) * sweep2) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexRight - d1) & 511;
+  uint16_t idx2 = (chorusbufferindexRight - d2) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t s1 = chorusbufferright[idx1] +
+               (((chorusbufferright[(idx1 + 1) & 511] - chorusbufferright[idx1]) * frac) >> 8);
+  int32_t s2 = chorusbufferright[idx2] +
+               (((chorusbufferright[(idx2 + 1) & 511] - chorusbufferright[idx2]) * frac) >> 8);
+
+  int32_t wet = (s1 + s2) >> 1;
+  int32_t wetMix = (wet * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[1] = (int16_t)out;
+}
+
+void flangerright1() {
+  int16_t inSample = bufferbe[1];
+  uint32_t depth = (uint32_t)chorusLevelRight;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferright[chorusbufferindexRight] = inSample;
+    chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+    lastInterpolatedRight = 0;
+    bufferbe[1] = inSample;
+    return;
+  }
+
+  static uint32_t flangerPhaseR1 = 0x80000000;
+  flangerPhaseR1 += (lfofreq[7] << 12);
+
+  uint8_t p = (flangerPhaseR1 >> 24) & 0xFF;
+  uint16_t lfo = (p < 128) ? (p << 9) : ((255 - p) << 9);
+
+  int32_t fbAmt = (int32_t)depth;
+  int32_t fb = ((int32_t)lastInterpolatedRight * fbAmt) >> 8;
+
+  int32_t wr = (int32_t)inSample + fb;
+  if (wr > 32767) wr = 32767;
+  else if (wr < -32768) wr = -32768;
+  chorusbufferright[chorusbufferindexRight] = (int16_t)wr;
+
+  uint32_t sweep = (depth * 120) >> 7;
+  uint32_t delay = 24 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexRight - delay) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t interp = chorusbufferright[idx1] +
+                   (((chorusbufferright[(idx1 + 1) & 511] - chorusbufferright[idx1]) * frac) >> 8);
+  lastInterpolatedRight = (int16_t)interp;
+
+  int32_t wetMix = (interp * (int32_t)depth) >> 7;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[1] = (int16_t)out;
+}
+
+void flangerright2() {
+  int16_t inSample = bufferbe[1];
+  uint32_t depth = (uint32_t)chorusLevelRight;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferright[chorusbufferindexRight] = inSample;
+    chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+    lastInterpolatedRight = 0;
+    bufferbe[1] = inSample;
+    return;
+  }
+
+  static uint32_t flangerPhaseR2 = 0x40000000;
+  flangerPhaseR2 += (lfofreq[7] << 13);
+
+  uint8_t p = (flangerPhaseR2 >> 24) & 0xFF;
+  uint16_t lfo = (p < 128) ? (p << 9) : ((255 - p) << 9);
+
+  int32_t fbAmt = (int32_t)((depth * 190) >> 7);
+  int32_t fb = ((int32_t)lastInterpolatedRight * fbAmt) >> 8;
+
+  int32_t wr = (int32_t)inSample + fb;
+  if (wr > 32767) wr = 32767;
+  else if (wr < -32768) wr = -32768;
+  chorusbufferright[chorusbufferindexRight] = (int16_t)wr;
+
+  uint32_t sweep = (depth * 88) >> 7;
+  uint32_t delay = 8 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexRight - delay) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t interp = chorusbufferright[idx1] +
+                   (((chorusbufferright[(idx1 + 1) & 511] - chorusbufferright[idx1]) * frac) >> 8);
+  lastInterpolatedRight = (int16_t)interp;
+
+  int32_t wetMix = (interp * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[1] = (int16_t)out;
+}
+
+void fbchorusright1() {
+  int16_t inSample = bufferbe[1];
+  uint32_t depth = (uint32_t)chorusLevelRight;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferright[chorusbufferindexRight] = inSample;
+    chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+    lastInterpolatedRight = 0;
+    bufferbe[1] = inSample;
+    return;
+  }
+
+  static uint32_t fbChorusPhaseR = 0x80000000;
+  fbChorusPhaseR += (lfofreq[7] << 12);
+
+  uint8_t p = (fbChorusPhaseR >> 24) & 0xFF;
+  uint16_t lfo = (p < 128) ? (p << 9) : ((255 - p) << 9);
+
+  int32_t fbAmt = (int32_t)((depth * 110) >> 7);
+  int32_t fb = ((int32_t)lastInterpolatedRight * fbAmt) >> 8;
+
+  int32_t wr = (int32_t)inSample + fb;
+  if (wr > 32767) wr = 32767;
+  else if (wr < -32768) wr = -32768;
+  chorusbufferright[chorusbufferindexRight] = (int16_t)wr;
+
+  uint32_t sweep = (depth * 160) >> 7;
+  uint32_t delay = 60 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexRight - delay) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t interp = chorusbufferright[idx1] +
+                   (((chorusbufferright[(idx1 + 1) & 511] - chorusbufferright[idx1]) * frac) >> 8);
+  lastInterpolatedRight = (int16_t)interp;
+
+  int32_t wetMix = (interp * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[1] = (int16_t)out;
+}
+
+void tremoloright1() {
+  int16_t inSample = bufferbe[1];
+  uint32_t depth = (uint32_t)chorusLevelRight;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    bufferbe[1] = inSample;
+    return;
+  }
+
+  static uint32_t tremPhaseR = 0x80000000;
+  tremPhaseR += (lfofreq[7] << 13);
+
+  uint8_t p = (tremPhaseR >> 24) & 0xFF;
+  uint16_t tri = (p < 128) ? (p << 1) : ((255 - p) << 1);
+
+  uint32_t d256 = depth << 1;
+  if (d256 > 255) d256 = 255;
+  int32_t mod = ((int32_t)tri * (int32_t)d256) >> 8;
+  int32_t gain = 256 - mod;
+
+  int32_t out = ((int32_t)inSample * gain) >> 8;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[1] = (int16_t)out;
+}
+
+void chtremoloright1() {
+  int16_t inSample = bufferbe[1];
+  uint32_t depth = (uint32_t)chorusLevelRight;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferright[chorusbufferindexRight] = inSample;
+    chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+    bufferbe[1] = inSample;
+    return;
+  }
+
+  static uint32_t chTremPhaseR = 0x40000000;
+  chTremPhaseR += (lfofreq[7] << 13);
+
+  uint8_t p = (chTremPhaseR >> 24) & 0xFF;
+  uint16_t tri = (p < 128) ? (p << 1) : ((255 - p) << 1);
+  uint16_t lfo = (uint16_t)tri << 8;
+
+  chorusbufferright[chorusbufferindexRight] = inSample;
+
+  uint32_t sweep = (depth * 96) >> 7;
+  uint32_t delay = 40 + ((lfo * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexRight - delay) & 511;
+  uint8_t frac = (lfo >> 8) & 0xFF;
+
+  int32_t wet = chorusbufferright[idx1] +
+                (((chorusbufferright[(idx1 + 1) & 511] - chorusbufferright[idx1]) * frac) >> 8);
+
+  int32_t wetMix = (wet * (int32_t)depth) >> 7;
+  int32_t mixed = (int32_t)inSample + wetMix;
+
+  uint32_t d256 = (depth * 192) >> 7;
+  int32_t gain = 256 - ((tri * (int32_t)d256) >> 8);
+  if (gain < 64) gain = 64;
+
+  int32_t out = (mixed * gain) >> 8;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[1] = (int16_t)out;
+}
+
+void dimensionright1() {
+  int16_t inSample = bufferbe[1];
+  uint32_t depth = (uint32_t)chorusLevelRight;
+  if (depth > 127) depth = 127;
+
+  if (depth == 0) {
+    chorusbufferright[chorusbufferindexRight] = inSample;
+    chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+    bufferbe[1] = inSample;
+    return;
+  }
+
+  static uint32_t dimPhaseR = 0x80000000;
+  dimPhaseR += (lfofreq[7] << 12);
+
+  uint8_t p = (dimPhaseR >> 24) & 0xFF;
+  uint16_t tri = (p < 128) ? (p << 1) : ((255 - p) << 1);
+  uint16_t lfo1 = (uint16_t)tri << 8;
+  uint16_t lfo2 = 65535 - lfo1;
+
+  chorusbufferright[chorusbufferindexRight] = inSample;
+
+  uint32_t sweep = (depth * 80) >> 7;
+  uint32_t d1 = 90 + ((lfo1 * sweep) >> 16);
+  uint32_t d2 = 210 + ((lfo2 * sweep) >> 16);
+
+  uint16_t idx1 = (chorusbufferindexRight - d1) & 511;
+  uint16_t idx2 = (chorusbufferindexRight - d2) & 511;
+  uint8_t frac1 = (lfo1 >> 8) & 0xFF;
+  uint8_t frac2 = (lfo2 >> 8) & 0xFF;
+
+  int32_t s1 = chorusbufferright[idx1] +
+               (((chorusbufferright[(idx1 + 1) & 511] - chorusbufferright[idx1]) * frac1) >> 8);
+  int32_t s2 = chorusbufferright[idx2] +
+               (((chorusbufferright[(idx2 + 1) & 511] - chorusbufferright[idx2]) * frac2) >> 8);
+
+  int32_t wet = (s1 + s2) >> 1;
+  int32_t wetMix = (wet * (int32_t)depth) >> 6;
+  int32_t out = (int32_t)inSample + wetMix;
+  out = (out * 3) >> 2;
+
+  chorusbufferindexRight = (chorusbufferindexRight + 1) & 511;
+
+  if (out > 32767) out = 32767;
+  else if (out < -32768) out = -32768;
+
+  bufferbe[1] = (int16_t)out;
+}
+//----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 //-----------------------LOWPASSFILTER LEFT---------------------------
 //lowpassfilter in delaybuffer!!!
@@ -3219,7 +3897,7 @@ void handlePitchBend(byte channel, int bend) {
   pitchBendValue = bend - 8192;
 }
 
-void handleSysEx(byte* data, unsigned size) {
+void handleSysEx(byte * data, unsigned size) {
   // CSAK AKKOR printelj, ha nagyon muszáj, mert a Serial.print lassú!
   // A legjobb, ha csak a feldolgozás marad:
   // prefix ellenőrzés: 240, 65, 0, 20, 18, 0
@@ -3267,7 +3945,7 @@ Section sections[] = {
   {2, 65, 56, "CL"}  // Common Lower, Local 2, 48 byte
 };
 
-void LoadPatch(const byte* storedPatch) {
+void LoadPatch(const byte * storedPatch) {
   LCD_ON = false;
   int globalIdx = 0;
   for (int s = 0; s < 7; s++) {
@@ -3299,7 +3977,7 @@ const byte* patchTable[48] = {
   // --- USER HANGSZÍNEK (32 - 47) ---
   // Kezdőértékként az első 16 demó patch alapjaival
   storedpach33,  storedpach34,  storedpach35,  storedpach36,
-  storedpach5,  storedpach6,  storedpach7,  storedpach8,
+  storedpach37,  storedpach38,  storedpach39,  storedpach8,
   storedpach9,  storedpach10, storedpach11, storedpach12,
   storedpach13, storedpach14, storedpach15, storedpach16
 };
