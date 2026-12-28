@@ -143,6 +143,7 @@ byte chorusLevelRight = 37;
 void processingStereoReverb2();
 void processingStereoReverb3();
 void processingStereoReverb4();
+void processingStereoReverb5();
 void (*processingStereoReverb)() = processingStereoReverb2;
 
 void chorusleft1(void);
@@ -192,22 +193,23 @@ int32_t tempbuffer1;
 int32_t tempbuffer2;
 int32_t tempbuffer3;
 int32_t tempbuffer[4] = {0, 0, 0, 0};
-byte ENV_L0 = 0;
-// 0-3: TVA (Hangerő), 4-7: TVF (Szűrő)
-byte ENV_T1[8]   = { 100, 100, 100, 100, 100, 100, 100, 100 };
-byte ENV_L1[8]   = { 100, 100, 100, 100, 100, 100, 100, 100 };
-byte ENV_T2[8]   = { 1, 1, 1, 1, 1, 1, 1, 1 };
-byte ENV_L2[8]   = { 80, 80, 80, 80, 80, 80, 80, 80 };
-byte ENV_L3[8]   = { 80, 80, 80, 80, 80, 80, 80, 80 };
-byte ENV_T3[8]   = { 1, 1, 1, 1, 1, 1, 1, 1 };
-byte ENV_LSUS[8] = { 50, 50, 50, 50, 50, 50, 50, 50 };
-byte ENV_T4[8]   = { 1, 1, 1, 1, 1, 1, 1, 1 };
-byte ENV_T5[8]   = { 1, 1, 1, 1, 1, 1, 1, 1 };
-byte ENV_LEND[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+// 0-3: TVA (Hangerő), 4-7: TVF (Szűrő), 8-9 PICH(Hangmagasság)
+byte ENV_L0[10] = {0, 0, 0, 0, 0, 0, 0, 0, 50, 50};
+byte ENV_T1[10]   = { 100, 100, 100, 100, 100, 100, 100, 100 , 25, 25};
+byte ENV_L1[10]   = { 100, 100, 100, 100, 100, 100, 100, 100, 50, 50 };
+byte ENV_T2[10]   = { 1, 1, 1, 1, 1, 1, 1, 1 , 25, 25};
+byte ENV_L2[10]   = { 80, 80, 80, 80, 80, 80, 80, 80, 50, 50 };
+byte ENV_L3[10]   = { 80, 80, 80, 80, 80, 80, 80, 80, 50, 50 };
+byte ENV_T3[10]   = { 1, 1, 1, 1, 1, 1, 1, 1 , 25, 25};
+byte ENV_LSUS[10] = { 50, 50, 50, 50, 50, 50, 50, 50, 50, 50 };
+byte ENV_T4[10]   = { 1, 1, 1, 1, 1, 1, 1, 1 , 25, 25};
+byte ENV_T5[10]   = { 1, 1, 1, 1, 1, 1, 1, 1, 25, 25 };
+byte ENV_LEND[10] = { 0, 0, 0, 0, 0, 0, 0, 0, 50, 50 };
+constexpr uint8_t pitchEnvShift = 17; //a pich ENV eltolása
 byte TVA_Slide = 19;
 #define L_SCALE 2500 // 2.5 * 1000 a fixpontos matekhoz
-byte generatorstatus[8][polyphony];
-uint32_t TVAvolume[8][polyphony];
+byte generatorstatus[10][polyphony];
+uint32_t TVAvolume[10][polyphony];
 byte TVFlevel[4][polyphony];
 byte TVA[4] = {1, 1, 1, 1};
 byte KEYFollow[4] = { 11, 11, 11, 11 };
@@ -1334,6 +1336,46 @@ void parametersysexchanged() {
         STRUCTURE = (STRUCTURE_L * 10) + STRUCTURE_U;
         line = "STRUCTURE_U: " + lcdprint3(STRUCTURE_U );
         break;
+      //---
+      case 13:
+        ENV_T1[9] =100-(value << 1);
+        line = "U:PICH_T1=" + lcdprint3(ENV_T1[9]);
+        break;
+      case 14:
+        ENV_T2[9] = 100-(value << 1);
+        line = "U:PICH_T2=" + lcdprint3(ENV_T2[9]);
+        break;
+      case 15:
+        ENV_T3[9] =100-( value << 1);
+        ENV_T4[9] =100-( value << 1);
+        line = "U:PICH_T3=" + lcdprint3(ENV_T3[9]);
+        break;
+      case 16:
+        ENV_T5[9] = 100-(value << 1);
+        line = "U:PICH_T4=" + lcdprint3(ENV_T4[9]);
+        break;
+      case 17:
+        ENV_L0[9] = value;
+        line = "U:PICH_L0=" + lcdprint3(ENV_L0[9]);
+        break;
+      case 18:
+        ENV_L1[9] = value;
+        line = "U:PICH_L1=" + lcdprint3(ENV_L1[9]);
+        break;
+      case 19:
+        ENV_L2[9] = value;
+        line = "U:PICH_L2=" + lcdprint3(ENV_L2[9]);
+        break;
+      case 20:
+        ENV_LSUS[9] = value;
+        line = "U:PICH_LSUS=" + lcdprint3(ENV_LSUS[9]);
+        break;
+      case 21:
+        ENV_LEND[9] = value;
+        line = "U:PICH_LEND=" + lcdprint3(ENV_LEND[9]);
+        break;
+
+      //---
       case 22:
         f02orig = expgains128[value] >> 1 + 1;
         f02 = f02orig;
@@ -1830,6 +1872,43 @@ void parametersysexchanged() {
         STRUCTURE_L = value;
         STRUCTURE = (STRUCTURE_L * 10) + STRUCTURE_U;
         line = "STRUCTURE_L: " + lcdprint3(STRUCTURE_L);
+        break;
+      case 77:
+        ENV_T1[8] = 100-(value << 1);
+        line = "L:PICH_T1=" + lcdprint3(ENV_T1[8]);
+        break;
+      case 78:
+        ENV_T2[8] =100-(value << 1);
+        line = "L:PICH_T2=" + lcdprint3(ENV_T2[8]);
+        break;
+      case 79:
+        ENV_T3[8] =100-(value << 1);
+        ENV_T4[8] =100-(value << 1);
+        line = "L:PICH_T3=" + lcdprint3(ENV_T3[8]);
+        break;
+      case 80:
+        ENV_T5[8] =100-(value << 1);
+        line = "L:PICH_T4=" + lcdprint3(ENV_T4[8]);
+        break;
+      case 81:
+        ENV_L0[8] = value;
+        line = "L:PICH_L0=" + lcdprint3(ENV_L0[8]);
+        break;
+      case 82:
+        ENV_L1[8] = value;
+        line = "L:PICH_L1=" + lcdprint3(ENV_L1[8]);
+        break;
+      case 83:
+        ENV_L2[8] = value;
+        line = "L:PICH_L2=" + lcdprint3(ENV_L2[8]);
+        break;
+      case 84:
+        ENV_LSUS[8] = value;
+        line = "L:PICH_LSUS=" + lcdprint3(ENV_LSUS[8]);
+        break;
+      case 85:
+        ENV_LEND[8] = value;
+        line = "L:PICH_LEND=" + lcdprint3(ENV_LEND[8]);
         break;
       case 86:
         f0orig = expgains128[value] >> 1 + 1;
@@ -3630,34 +3709,50 @@ void keyon(byte noteByte) {
     lastTargetPitch[i] = pich[i][targetS];
   }
   // --- 3. INDÍTÁSI LOGIKA OSC-NKÉNT ---
+  bool usedPolyPitch = false;
+  bool usedMonoPitch = false;
+
   for (int i = 0; i < 4; i++) {
     if (oscMode[i] == 0) {
       // --- POLIFÓN ÁG (LRU slot 'g') ---
       freqmutato[i][g] = samplebegin[i] << step;
       v_lp[i][g] = 0.0f;
       v_bp[i][g] = 0.0f;
-      TVAvolume[i][g] = ENV_L0;
+      TVAvolume[i][g] = ENV_L0[i];
       generatorstatus[i][g] = 0; // ATTACK
-      // --- EZ A KIEGÉSZÍTÉS A TVF-NEK (i+4) ---
+      // TVF (i+4)
       generatorstatus[i + 4][g] = 0;
-      TVAvolume[i + 4][g] = 0; // Vagy ENV_L0, ha a TVF is innen indul
-    }
-    else {
-      //monofon
+      TVAvolume[i + 4][g] = 0;
+      usedPolyPitch = true;
+    } else {
+      // --- MONOFON ÁG (slot 'm') ---
       if (generatorstatus[i][m] == 5) {
         freqmutato[i][m] = (uint32_t)samplebegin[i] << step;
-        smoothedVol[i][m] = 0; // A simítót nulláról indítjuk
-        TVAvolume[i][m] = 0;   // A burkolót is nulláról indítjuk
-        generatorstatus[i][m] = 0; // Indul az Attack
+        smoothedVol[i][m] = 0;
+        TVAvolume[i][m] = 0;
+        generatorstatus[i][m] = 0;
         generatorstatus[i + 4][m] = 0;
         TVAvolume[i + 4][m] = 0;
-      }
-      // 2. Ha már szól valami (Legato):
-      else {
+      } else {
         generatorstatus[i][m] = 0;
         generatorstatus[i + 4][m] = 0;
       }
+      usedMonoPitch = true;
     }
+  }
+
+  // Pitch burkoló indítása (egyszer, a használt slotra)
+  if (usedPolyPitch) {
+    generatorstatus[8][g] = 0;
+    generatorstatus[9][g] = 0;
+    TVAvolume[8][g] = (uint32_t)ENV_L0[8] << pitchEnvShift;
+    TVAvolume[9][g] = (uint32_t)ENV_L0[9] << pitchEnvShift;
+  }
+  if (usedMonoPitch) {
+    generatorstatus[8][m] = 0;
+    generatorstatus[9][m] = 0;
+    TVAvolume[8][m] = (uint32_t)ENV_L0[8] << pitchEnvShift;
+    TVAvolume[9][m] = (uint32_t)ENV_L0[9] << pitchEnvShift;
   }
   // --- 4. ADMINISZTRÁCIÓ ---
   oldnoteByte[g] = noteByte;
@@ -3672,29 +3767,42 @@ void keyon(byte noteByte) {
 
 
 
-
 void keyoff(byte noteByte) {
   int g = noteToSlot[noteByte];
+  bool releasePolyPitch = false;
 
   if (g < polyphony && oldnoteByte[g] == noteByte) {
-    oldnoteByte[g] = 255;      // Jelezzük, hogy ez a slot már nem tartozik semmilyen billentyűhöz
+    oldnoteByte[g] = 255;       // Jelezzük, hogy ez a slot már nem tartozik semmilyen billentyűhöz
     noteToSlot[noteByte] = 255; // Kitakarítjuk a táblát is
 
     for (int i = 0; i < 4; i++) {
       if (oscMode[i] == 0) {
         generatorstatus[i][g] = 4;
         generatorstatus[i + 4][g] = 4;
+        releasePolyPitch = true;
       }
+    }
+
+    if (releasePolyPitch) {
+      generatorstatus[8][g] = 4;
+      generatorstatus[9][g] = 4;
     }
   }
 
   // 3. MONOFÓN ELLENŐRZÉS (Ha ugyanaz a hang, ami a monofont tartja)
   if (noteByte == monoNote) {
+    bool releaseMonoPitch = false;
     for (int i = 0; i < 4; i++) {
       if (oscMode[i] > 0) {
         generatorstatus[i][0] = 4;
         generatorstatus[i + 4][0] = 4;
+        releaseMonoPitch = true;
       }
+    }
+
+    if (releaseMonoPitch) {
+      generatorstatus[8][0] = 4;
+      generatorstatus[9][0] = 4;
     }
   }
 }
@@ -4104,14 +4212,19 @@ void loop() {
     pLfoIdx++; pLfoFreq++; pLfoVal++; pCounter++;
   }
 
-  // TVA ENVELOPE OPTIMIZED
-  for (int i = 0; i < 8; i++) {
-    // Előszámítások (csak 8x futnak le)
+  // TVA / TVF / PITCH ENVELOPE OPTIMIZED (0-3 TVA, 4-7 TVF, 8-9 PITCH)
+  for (int i = 0; i < 10; i++) {
+    const bool isTVA   = (i < 4);
+    const bool isTVF   = (i >= 4 && i < 8);
+    const bool isPitch = (i >= 8);
+
+    // Előszámítások
     const uint32_t L1 = (uint32_t)ENV_L1[i] << 17;
     const uint32_t L2 = (uint32_t)ENV_L2[i] << 17;
     const uint32_t L3 = (uint32_t)ENV_L3[i] << 17;
     const uint32_t LS = (uint32_t)ENV_LSUS[i] << 17;
-    const uint32_t LE = (uint32_t)(ENV_LEND[i] * 100) << 17;
+    const uint32_t LE = isPitch ? ((uint32_t)ENV_LEND[i] << 17)
+                        : ((uint32_t)(ENV_LEND[i] * 100) << 17);
 
     const uint32_t sT1 = ((uint32_t)speedTable[ENV_T1[i]] << 12) + 100U;
     const uint32_t sT2 = ((uint32_t)speedTable[ENV_T2[i]] << 12) + 100U;
@@ -4119,77 +4232,84 @@ void loop() {
     const uint32_t sT4 = ((uint32_t)speedTable[ENV_T4[i]] << 12) + 100U;
     const uint32_t sT5 = ((uint32_t)speedTable[ENV_T5[i]] << 12) + 100U;
 
-    uint8_t* pStat = &generatorstatus[i][0];
+    uint8_t*  pStat = &generatorstatus[i][0];
     uint32_t* pVol  = &TVAvolume[i][0];
 
     // Előkészítjük a TVA specifikus adatokat, hogy a ciklusban ne kelljen IF
-    const bool isTVA = (i < 4);
-    const uint16_t base = isTVA ? volume[i] : 0;
-    const uint8_t tvaMode = isTVA ? TVA[i] : 0;
-    uint16_t* pGVol = isTVA ? &generatorvolume[i][0] : nullptr;
+    const uint16_t base    = isTVA ? volume[i] : 0;
+    const uint8_t  tvaMode = isTVA ? TVA[i] : 0;
+    uint16_t*      pGVol   = isTVA ? &generatorvolume[i][0] : nullptr;
 
     for (int j = 0; j < polyphony; j++) {
       uint32_t v = *pVol;
-      uint8_t s = *pStat;
+      uint8_t  s = *pStat;
 
       // --- Tömörített Switch (kevesebb elágazás) ---
       switch (s) {
-        case 0: v += sT1; if (v >= L1) {
+        case 0:
+          v += sT1;
+          if (v >= L1) {
             v = L1;
             s = 1;
-          } break;
-        case 1: if (v > L2) {
+          }
+          break;
+        case 1:
+          if (v > L2) {
             v = (v > L2 + sT2) ? v - sT2 : L2;
             if (v == L2) s = 2;
-          }
-          else {
+          } else {
             v = (v + sT2 < L2) ? v + sT2 : L2;
             if (v == L2) s = 2;
-          } break;
-        case 2: if (v > L3) {
+          }
+          break;
+        case 2:
+          if (v > L3) {
             v = (v > L3 + sT3) ? v - sT3 : L3;
             if (v == L3) s = 3;
-          }
-          else {
+          } else {
             v = (v + sT3 < L3) ? v + sT3 : L3;
             if (v == L3) s = 3;
-          } break;
-        case 3: if (v > LS) v = (v > LS + sT4) ? v - sT4 : LS;
-          else if (v < LS) v = (v + sT4 < LS) ? v + sT4 : LS; break;
-        case 4: if (v > LE + sT5) v -= sT5;
-          else if (v < LE) {
+          }
+          break;
+        case 3:
+          if (v > LS)      v = (v > LS + sT4) ? v - sT4 : LS;
+          else if (v < LS) v = (v + sT4 < LS) ? v + sT4 : LS;
+          break;
+        case 4:
+          if (v > LE + sT5)      v -= sT5;
+          else if (v < LE)       {
             v += sT5;
             if (v > LE) v = LE;
-          } else v = LE;
-          if (v == LE) s = (LE == 0) ? 5 : 4; break;
-        case 5: v = 0; break;
+          }
+          else                   v = LE;
+          if (v == LE) s = (LE == 0 && !isPitch) ? 5 : 4;
+          break;
+        case 5:
+          v = isPitch ? (50UL << 17) : 0;
+          break;
       }
-      *pVol = v; *pStat = s;
+      *pVol  = v;
+      *pStat = s;
 
-      // --- KIMENETI LOGIKA (IF NÉLKÜL, BIT-MASZKKAL) ---
-      // A ciklus előtt számold ki a "módosított" alaphangerőt
-      uint32_t biasedBase = ((uint32_t)base * wavebias[i][j] * 21) >> 8;
-
+      // --- KIMENETI LOGIKA ---
       if (isTVA) {
+        uint32_t biasedBase = ((uint32_t)base * wavebias[i][j] * 21) >> 8;
         if (tvaMode > 0) {
-          uint8_t idx = (v >> 16);
+          uint8_t idx = (uint8_t)(v >> 16);
           if (tvaMode != 1) idx = 255 - idx;
-
-          // A belső loopban már csak a biasedBase-t használod
-          *pGVol = (uint16_t)((uint32_t)logTable16_S[idx] * biasedBase >> 14);
-          pGVol++;
+          *pGVol = (uint16_t)(((uint32_t)logTable16_S[idx] * biasedBase) >> 14);
         } else {
-          // Ha nincs TVA, a biasedBase adja a fix hangerőt
           *pGVol = (uint16_t)(biasedBase >> 2);
-          pGVol++;
         }
+        pGVol++;
+      } else if (isTVF) {
+        tvf_env_mod[i - 4][j] = (float)(v >> 16) * 0.00390625f;
+      } else {
+        // Pitch (8-9): nem írunk külön tömböt, az aktuális érték a TVAvolume[i][j]-ben marad
       }
 
-      else {
-        // TVF: Csak akkor konvertálunk float-ra, ha muszáj
-        tvf_env_mod[i - 4][j] = (float)(v >> 16) * 0.00390625f;
-      }
-      pVol++; pStat++;
+      pVol++;
+      pStat++;
     }
   }
 
@@ -4270,9 +4390,18 @@ void loop() {
       filter_f[osc][j] = fmaxf(0.005f, fminf(ceiling_val, 2.0f * sinf(cutoffHz * stretch_val)));
 
       PWcount[osc][j] = finalPW;
-      // --- 6. VÉGLEGES PITCH (GLIDE + LFO) ---
-      //pichcount[osc][j] = currentPitch[osc][j] + (bipolarLFO * totalPichLfoDepth);
-      pichcount[osc][j] = currentPitch[osc][j] + pitchMod;
+      // --- 6. VÉGLEGES PITCH (GLIDE + LFO + PITCH ENV) ---
+      const uint8_t pitchEnvCh = (osc < 2) ? 8 : 9;
+      const int32_t envCenter  = (int32_t)(50UL << pitchEnvShift);
+      const int32_t envDiff    = (int32_t)TVAvolume[pitchEnvCh][j] - envCenter;
+
+      // Dobjuk meg: >> 10 (~4 félhang) vagy >> 9 (~8 félhang / közel oktáv)
+      const int32_t pitchEnvMod = envDiff >> 9;
+
+      int64_t finalPitch = (int64_t)currentPitch[osc][j] + (int64_t)pitchMod + (int64_t)pitchEnvMod;
+      if (finalPitch < 0) finalPitch = 0;
+      if (finalPitch > 0xFFFFFFFFLL) finalPitch = 0xFFFFFFFFLL;
+      pichcount[osc][j] = (uint32_t)finalPitch;
     }
   }
 
