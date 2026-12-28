@@ -4000,9 +4000,14 @@ void handleControlChange(byte channel, byte number, byte value) {
     modulationWheel = value;
   }
 }
+
+//volatile int16_t pitchBendValue = 0; // -8192 .. +8191
+uint8_t pitchBendRangeSemis = 2;     // pl. +/- 2 félhang
+
 void handlePitchBend(byte channel, int bend) {
-  // A bend 0-16383 között jön, eltoljuk, hogy -8192 és +8191 között legyen
-  pitchBendValue = bend - 8192;
+  int16_t val = (int16_t)bend - 8192;
+  if (val > -32 && val < 32) val = 0; // kis deadzone a középállás körül
+  pitchBendValue = val;
 }
 
 void handleSysEx(byte * data, unsigned size) {
@@ -4390,17 +4395,22 @@ void loop() {
       filter_f[osc][j] = fmaxf(0.005f, fminf(ceiling_val, 2.0f * sinf(cutoffHz * stretch_val)));
 
       PWcount[osc][j] = finalPW;
-      // --- 6. VÉGLEGES PITCH (GLIDE + LFO + PITCH ENV) ---
+  // --- 6. VÉGLEGES PITCH (GLIDE + LFO + PITCH ENV + PITCH BEND) ---
       const uint8_t pitchEnvCh = (osc < 2) ? 8 : 9;
       const int32_t envCenter  = (int32_t)(50UL << pitchEnvShift);
       const int32_t envDiff    = (int32_t)TVAvolume[pitchEnvCh][j] - envCenter;
 
-      // Dobjuk meg: >> 10 (~4 félhang) vagy >> 9 (~8 félhang / közel oktáv)
-      const int32_t pitchEnvMod = envDiff >> 9;
+      // Pitch bend -> pitchExpTable index-eltolás (1 félhang ~ 10.67 index)
+      const int32_t bendIdx = ((int32_t)pitchBendValue * (int32_t)pitchBendRangeSemis * 10) >> 13;
 
-      int64_t finalPitch = (int64_t)currentPitch[osc][j] + (int64_t)pitchMod + (int64_t)pitchEnvMod;
-      if (finalPitch < 0) finalPitch = 0;
-      if (finalPitch > 0xFFFFFFFFLL) finalPitch = 0xFFFFFFFFLL;
+      int32_t modIdx = 128 + (pitchMod >> 14) + (envDiff >> 15) + bendIdx;
+      if (modIdx < 0)   modIdx = 0;
+      if (modIdx > 256) modIdx = 256;
+
+      const uint32_t ratioQ16 = pgm_read_dword(&pitchExpTable[modIdx]);
+      uint64_t finalPitch = ((uint64_t)currentPitch[osc][j] * ratioQ16) >> 16;
+
+      if (finalPitch > 0xFFFFFFFFULL) finalPitch = 0xFFFFFFFFULL;
       pichcount[osc][j] = (uint32_t)finalPitch;
     }
   }
