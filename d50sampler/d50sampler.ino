@@ -267,6 +267,21 @@ byte PWMLFO[4] = {2, 3, 4, 5};
 byte PICH_LFO_level[4] = {0, 0, 0, 0};
 byte TVF_LFO_level[4] = {0, 0, 0, 0};
 byte PWMLFODepth[4];
+struct LfoMap {
+  uint8_t offset; // 0, 1, 2
+  int8_t  sign;   // +1 vagy -1
+};
+
+static const LfoMap tvfMap[6] = {
+  { 0, +1 },
+  { 0, -1 },
+  { 1, +1 },
+  { 1, -1 },
+  { 2, +1 },
+  { 2, -1 },
+};
+
+
 byte masterVolume = 5;
 volatile int masterTick = 0;
 byte OFFSET = 2;
@@ -1141,13 +1156,13 @@ void parametersysexchanged() {
         line = "U1:Loop=" + String(loopsample[opmenuoldal]);
         break;
       case 51: {
-        int v = value;
-        if (v < 0) v = 0;
-        if (v > 11) v = 11;
-        uint8_t sel = (v < 6) ? (uint8_t)(v + 6) : (uint8_t)(v - 6);
-        line = "U1:PICH LFO=" + lcdprint3(setPitchLFO(2, sel));
-        break;
-      }
+          int v = value;
+          if (v < 0) v = 0;
+          if (v > 11) v = 11;
+          uint8_t sel = (v < 6) ? (uint8_t)(v + 6) : (uint8_t)(v - 6);
+          line = "U1:PICH LFO=" + lcdprint3(setPitchLFO(2, sel));
+          break;
+        }
       case 52:
         PICH_LFO_level[2] = value;
         line = "U1:PLFO LEV=" + lcdprint3(PICH_LFO_level[2]);
@@ -4412,11 +4427,12 @@ void loop() {
       currentPWMLFODepth += (modulationWheel >> 1);
     }
 
-    
-    //int32_t lfoMod = (lfovalue[selectedLFO] * currentPWMLFODepth) >> 5;
 
+    // TODO: ha kell a régi "űber tuning" (unipoláris, erősebb) karakter a PWM-nél, akkor nem központosítjuk!!!:
+    // int32_t lfoMod = (lfovalue[selectedLFO] * currentPWMLFODepth) >> 5;
     int32_t centeredLFO = (int32_t)lfovalue[selectedLFO] - 127;
     int32_t lfoMod = (centeredLFO * currentPWMLFODepth) >> 4; // ha túl erős, állítsd vissza >> 5-re
+
     if (PWMLFO[osc] & 1) lfoMod = -lfoMod;
     int32_t finalPW = ((PW[osc] + 1) << 5) + lfoMod;
     finalPW = (finalPW > 1023) ? 1023 : (finalPW < 1 ? 1 : finalPW);
@@ -4425,7 +4441,12 @@ void loop() {
     float lfo_part = (tvf_cutoff[osc] * 0.01f);
     if (modulationMatrix[osc][1]) {
       int32_t totalTVFLfoLevel = TVF_LFO_level[osc] + (modulationWheel >> 2);
-      lfo_part += ((lfovalue[TWFLFO[osc]] - 128.0f) * (totalTVFLfoLevel * 0.000039f));
+      uint8_t idx = TWFLFO[osc];
+      if (idx > 5) idx = 5; // biztonsági korlát az lfovalue/tábla méretére
+      uint8_t base = (osc < 2) ? 0 : 3;
+      uint8_t lfoIdx = base + tvfMap[idx].offset;
+      float centered = ((float)lfovalue[lfoIdx] - 128.0f) * tvfMap[idx].sign;
+      lfo_part += centered * (totalTVFLfoLevel * 0.000039f);
     }
     filter_q[osc] = fmaxf(0.05f, 1.0f - (tvf_reso[osc] * 0.03f));
     // --- 3. PITCH MODULÁCIÓ ---
