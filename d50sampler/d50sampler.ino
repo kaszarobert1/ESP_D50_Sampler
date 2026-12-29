@@ -214,7 +214,6 @@ byte TVFlevel[4][polyphony];
 byte TVA[4] = {1, 1, 1, 1};
 byte KEYFollow[4] = { 11, 11, 11, 11 };
 byte LFOMode[4] = { 0, 0, 0, 0 };
-byte PENVMode[4] = { 0, 0, 0, 0 };
 byte BENDERMode[4] = { 0, 0, 0, 0 };
 byte Waveform[4] = { 2, 2, 2, 2 };
 byte PCMWaveNo[4] = { 1, 1, 1, 1 };
@@ -732,10 +731,24 @@ void updateLFOAdresses() {
       case 1: LFOadress[i] = lfotriangle; break;
       case 2: LFOadress[i] = lfosaw;      break;
       case 3: LFOadress[i] = lforandom;   break;
-      case 4: LFOadress[i] = lfosine;   break;
+      case 4: LFOadress[i] = lfosine_inv;   break;
+      case 5: LFOadress[i] = lfotriangle_inv;       break;
+      case 6: LFOadress[i] = lfosaw_inv;   break;
+      case 7: LFOadress[i] = lforandom_inv;   break;
       default: LFOadress[i] = lfosine;  break;
     }
   }
+}
+
+uint8_t setPitchLFO(uint8_t osc, uint8_t value) {
+  uint8_t sel = (value > 11) ? 11 : value; // 6 LFO * 2 fázis (0..11)
+  uint8_t lfoIdx = sel >> 1;               // 0..5
+  uint8_t isInverted = sel & 1;            // 0 = normál (+), 1 = inverz (-)
+  PICHLFO[osc] = lfoIdx;
+  uint8_t baseWave = LFO_Wave_Select[lfoIdx] & 0x03;
+  LFO_Wave_Select[lfoIdx] = isInverted ? (baseWave + 4) : baseWave;
+  updateLFOAdresses();
+  return sel;
 }
 
 //--------------LCD-------------------------------
@@ -980,11 +993,16 @@ void parametersysexchanged() {
         notetune();
         break;
       case 3:
-
+        LFOMode[2] = value;
+        line = "U1:LFOMode=" + lcdprint3(LFOMode[2]);
         break;
       case 4:
         TVA[2] = value;
         line = "U1:TVA ON=" + lcdprint3(TVA[2]) + "     ";
+        break;
+      case 5:
+        BENDERMode[2] = value;
+        line = "U1:BENDERMode=" + lcdprint3(BENDERMode[2] );
         break;
       case 6:
         Waveform[2] = value;
@@ -1122,10 +1140,14 @@ void parametersysexchanged() {
         }
         line = "U1:Loop=" + String(loopsample[opmenuoldal]);
         break;
-      case 51:
-        PICHLFO[2] = value;
-        line = "U1:PICH LFO=" + lcdprint3(PICHLFO[2]);
+      case 51: {
+        int v = value;
+        if (v < 0) v = 0;
+        if (v > 11) v = 11;
+        uint8_t sel = (v < 6) ? (uint8_t)(v + 6) : (uint8_t)(v - 6);
+        line = "U1:PICH LFO=" + lcdprint3(setPitchLFO(2, sel));
         break;
+      }
       case 52:
         PICH_LFO_level[2] = value;
         line = "U1:PLFO LEV=" + lcdprint3(PICH_LFO_level[2]);
@@ -1148,10 +1170,16 @@ void parametersysexchanged() {
         notetune();
         break;
       case 67:
+        LFOMode[3] = value;
+        line = "U2:LFOMode=" + lcdprint3(LFOMode[3]);
         break;
       case 68:
         TVA[3] = value;
         line = "U2:TVA ON=" + lcdprint3(TVA[3]) + "   ";
+        break;
+      case 69:
+        BENDERMode[3] = value;
+        line = "U2:BENDERMode=" + lcdprint3(BENDERMode[3] );
         break;
       case 70:
         Waveform[3] = value;
@@ -1299,10 +1327,14 @@ void parametersysexchanged() {
         }
         line = "U2:Loop=" + String(loopsample[opmenuoldal]);
         break;
-      case 115:
-        PICHLFO[3] = value;
-        line = "U2:PICH LFO=" + lcdprint3(PICHLFO[3]);
-        break;
+      case 115: {
+          int v = value;
+          if (v < 0) v = 0;
+          if (v > 11) v = 11;
+          uint8_t sel = (v < 6) ? (uint8_t)(v + 6) : (uint8_t)(v - 6);
+          line = "U2:PICH LFO=" + lcdprint3(setPitchLFO(3, sel));
+          break;
+        }
       case 116:
         PICH_LFO_level[3] = value;
         line = "U2:PICH LFOL=" + lcdprint3(PICH_LFO_level[3]);
@@ -1318,16 +1350,13 @@ void parametersysexchanged() {
       case 1:
         break;
       case 3:
-        LFOMode[0] = value;
-        line = "L1:LFOMode=" + lcdprint3(LFOMode[0]);
+
         break;
       case 4:
-        PENVMode[0] = value;
-        line = "L1:PENVMode=" + lcdprint3(PENVMode[0]);
+
         break;
       case 5:
-        BENDERMode[0] = value;
-        line = "L1:BENDERMode=" + lcdprint3(BENDERMode[0] );
+
         break;
       case 6:
         break;
@@ -1338,20 +1367,20 @@ void parametersysexchanged() {
         break;
       //---
       case 13:
-        ENV_T1[9] =100-(value << 1);
+        ENV_T1[9] = 100 - (value << 1);
         line = "U:PICH_T1=" + lcdprint3(ENV_T1[9]);
         break;
       case 14:
-        ENV_T2[9] = 100-(value << 1);
+        ENV_T2[9] = 100 - (value << 1);
         line = "U:PICH_T2=" + lcdprint3(ENV_T2[9]);
         break;
       case 15:
-        ENV_T3[9] =100-( value << 1);
-        ENV_T4[9] =100-( value << 1);
+        ENV_T3[9] = 100 - ( value << 1);
+        ENV_T4[9] = 100 - ( value << 1);
         line = "U:PICH_T3=" + lcdprint3(ENV_T3[9]);
         break;
       case 16:
-        ENV_T5[9] = 100-(value << 1);
+        ENV_T5[9] = 100 - (value << 1);
         line = "U:PICH_T4=" + lcdprint3(ENV_T4[9]);
         break;
       case 17:
@@ -1488,6 +1517,14 @@ void parametersysexchanged() {
         reverbdiffusion = value;
         line = "Reverbdiff=" + lcdprint3(reverbdiffusion);
         break;
+      case 46:
+        //UPPER ON
+        //VALUE
+        //0 NONE
+        //1 U1
+        //2 U2
+        //3 U1+U2
+        break;
       case 64:
         COARSE[0] = value;
         line = "L1:COARSE=" + notePrint(COARSE[0]);
@@ -1503,9 +1540,17 @@ void parametersysexchanged() {
         line = "L1:KEYFLW=" + keyFollowPrint(KEYFollow[0]);
         notetune();
         break;
+      case 67:
+        LFOMode[0] = value;
+        line = "L1:LFOMode=" + lcdprint3(LFOMode[0]);
+        break;
       case 68:
         TVA[0] = value;
         line = "L1:TVA ON=" + lcdprint3(TVA[0]);
+        break;
+      case 69:
+        BENDERMode[0] = value;
+        line = "L1:BENDERMode=" + lcdprint3(BENDERMode[0] );
         break;
       case 70:
         Waveform[0] = value;
@@ -1671,8 +1716,7 @@ void parametersysexchanged() {
         line = "G:TVA SLIDE=" + lcdprint3(TVA_Slide);
         break;
       case 115:
-        PICHLFO[0] = value;
-        line = "L1:PICH LFO=" + lcdprint3(PICHLFO[0]);
+        line = "L1:PICH LFO=" + lcdprint3(setPitchLFO(0, value));
         break;
       case 116:
         PICH_LFO_level[0] = value;
@@ -1701,9 +1745,18 @@ void parametersysexchanged() {
         line = "L2:KEYFLW=" + keyFollowPrint(KEYFollow[1]);
         notetune();
         break;
+      case 3:
+
+        LFOMode[1] = value;
+        line = "L2:LFOMode=" + lcdprint3(LFOMode[1]);
+        break;
       case 4:
         TVA[1] = value;
         line = "L2:TVA ON=" + lcdprint3(TVA[1]);
+        break;
+      case 5:
+        BENDERMode[1] = value;
+        line = "L2:BENDERMode=" + lcdprint3(BENDERMode[1] );
         break;
       case 6:
         Waveform[1] = value;
@@ -1861,33 +1914,33 @@ void parametersysexchanged() {
         */
         break;
       case 51:
-        PICHLFO[1] = value;
-        line = "L2:PICH LFO=" + lcdprint3(PICHLFO[1]);
+        line = "L2:PICH LFO=" + lcdprint3(setPitchLFO(1, value));
         break;
       case 52:
         PICH_LFO_level[1] = value;
         line = "L2:PICH LFOL=" + lcdprint3(PICH_LFO_level[1]);
         break;
+
       case 74:
         STRUCTURE_L = value;
         STRUCTURE = (STRUCTURE_L * 10) + STRUCTURE_U;
         line = "STRUCTURE_L: " + lcdprint3(STRUCTURE_L);
         break;
       case 77:
-        ENV_T1[8] = 100-(value << 1);
+        ENV_T1[8] = 100 - (value << 1);
         line = "L:PICH_T1=" + lcdprint3(ENV_T1[8]);
         break;
       case 78:
-        ENV_T2[8] =100-(value << 1);
+        ENV_T2[8] = 100 - (value << 1);
         line = "L:PICH_T2=" + lcdprint3(ENV_T2[8]);
         break;
       case 79:
-        ENV_T3[8] =100-(value << 1);
-        ENV_T4[8] =100-(value << 1);
+        ENV_T3[8] = 100 - (value << 1);
+        ENV_T4[8] = 100 - (value << 1);
         line = "L:PICH_T3=" + lcdprint3(ENV_T3[8]);
         break;
       case 80:
-        ENV_T5[8] =100-(value << 1);
+        ENV_T5[8] = 100 - (value << 1);
         line = "L:PICH_T4=" + lcdprint3(ENV_T4[8]);
         break;
       case 81:
@@ -2041,6 +2094,14 @@ void parametersysexchanged() {
         line = "No implemented" + String(localParameterByte) + " " + String(value);
         // Serial.println(line);
         return;
+        break;
+      case 110:
+        //LOWER1 ON
+        //VALUE
+        //0 NONE
+        //1 L1
+        //2 L2
+        //3 L1+L2
         break;
     }
   }
@@ -4005,9 +4066,25 @@ void handleControlChange(byte channel, byte number, byte value) {
 uint8_t pitchBendRangeSemis = 2;     // pl. +/- 2 félhang
 
 void handlePitchBend(byte channel, int bend) {
-  int16_t val = (int16_t)bend - 8192;
-  if (val > -32 && val < 32) val = 0; // kis deadzone a középállás körül
+  constexpr int32_t BEND_CENTER = 128;
+  constexpr int32_t BEND_MIN    = -8192;
+  constexpr int32_t BEND_MAX    = 6144;
+
+  int32_t val = 0;
+  if (bend >= BEND_CENTER) {
+    int32_t clamped = (bend > BEND_MAX) ? BEND_MAX : bend;
+    val = ((int64_t)(clamped - BEND_CENTER) * 8191) / (BEND_MAX - BEND_CENTER);
+  } else {
+    int32_t clamped = (bend < BEND_MIN) ? BEND_MIN : bend;
+    val = ((int64_t)(clamped - BEND_CENTER) * 8192) / (BEND_CENTER - BEND_MIN);
+  }
+
+  // Holtjáték a középállás körül (a 6016-os felső skálához arányítva)
+  if (val > -180 && val < 180) {
+    val = 0;
+  }
   pitchBendValue = val;
+  //Serial.printf("ch=%u bend=%d val=%ld\n", channel, bend, (long)val);
 }
 
 void handleSysEx(byte * data, unsigned size) {
@@ -4170,8 +4247,13 @@ void setup() {
 
   Serial.println("--- Szinti Init ---");
   //modmatrix az lfokhoz
-  for (int o = 0; o < 4; o++) for (int t = 0; t < 3; t++) modulationMatrix[o][t] = 1;
-
+  for (int o = 0; o < 4; o++)
+  {
+    for (int t = 0; t < 3; t++)
+    {
+      modulationMatrix[o][t] = 1;
+    }
+  }
   for (int s = 0; s < polyphony; s++) {
     voiceStack[s] = s; // Feltöltjük: 0, 1, 2, 3...
     for (int i = 0; i < 4; i++) {
@@ -4329,7 +4411,12 @@ void loop() {
     if (modulationMatrix[osc][0]) {
       currentPWMLFODepth += (modulationWheel >> 1);
     }
-    int32_t lfoMod = (lfovalue[selectedLFO] * currentPWMLFODepth) >> 5;
+
+    
+    //int32_t lfoMod = (lfovalue[selectedLFO] * currentPWMLFODepth) >> 5;
+
+    int32_t centeredLFO = (int32_t)lfovalue[selectedLFO] - 127;
+    int32_t lfoMod = (centeredLFO * currentPWMLFODepth) >> 4; // ha túl erős, állítsd vissza >> 5-re
     if (PWMLFO[osc] & 1) lfoMod = -lfoMod;
     int32_t finalPW = ((PW[osc] + 1) << 5) + lfoMod;
     finalPW = (finalPW > 1023) ? 1023 : (finalPW < 1 ? 1 : finalPW);
@@ -4346,14 +4433,14 @@ void loop() {
     int32_t pitchMod = 0;
     if (modulationMatrix[osc][2]) {
       int16_t bipolarLFO = (int16_t)lfovalue[PICHLFO[osc]] - 127;
-      int32_t totalPichLfoDepth = (PICH_LFO_level[osc] + (modulationWheel >> 2)) >> 2;
+      int32_t totalPichLfoDepth = (PICH_LFO_level[osc] + (modulationWheel >> 2)) >> 1; // erősebb alap mélység
       pitchMod = bipolarLFO * totalPichLfoDepth;
     }
-    // A pitchMod-ot itt adod hozzá a frekvencia számításhoz
-    // Portamento sebesség skálázása (Próbáld a << 14 vagy << 15 értéket, ha lassú/gyors)
+
+    // --- 4. PORTAMENTO (GLIDE) LÉPTETÉS - GYORS ÉS PONTOS ---
     uint32_t portamentoSpeed = (uint32_t)portamento_time[osc] << 15;
     for (int j = 0; j < polyphony; j++) {
-      // --- 4. PORTAMENTO (GLIDE) LÉPTETÉS - GYORS ÉS PONTOS ---
+
       if (currentPitch[osc][j] != pich[osc][j]) {
         if (portamento_time[osc] == 0) {
           currentPitch[osc][j] = pich[osc][j];
@@ -4395,7 +4482,7 @@ void loop() {
       filter_f[osc][j] = fmaxf(0.005f, fminf(ceiling_val, 2.0f * sinf(cutoffHz * stretch_val)));
 
       PWcount[osc][j] = finalPW;
-  // --- 6. VÉGLEGES PITCH (GLIDE + LFO + PITCH ENV + PITCH BEND) ---
+      // --- 6. VÉGLEGES PITCH (GLIDE + LFO + PITCH ENV + PITCH BEND) ---
       const uint8_t pitchEnvCh = (osc < 2) ? 8 : 9;
       const int32_t envCenter  = (int32_t)(50UL << pitchEnvShift);
       const int32_t envDiff    = (int32_t)TVAvolume[pitchEnvCh][j] - envCenter;
@@ -4403,7 +4490,9 @@ void loop() {
       // Pitch bend -> pitchExpTable index-eltolás (1 félhang ~ 10.67 index)
       const int32_t bendIdx = ((int32_t)pitchBendValue * (int32_t)pitchBendRangeSemis * 10) >> 13;
 
-      int32_t modIdx = 128 + (pitchMod >> 14) + (envDiff >> 15) + bendIdx;
+
+      // ~4x erősebb Pitch LFO hatás a korábbi >> 14-hez képest (ha a shift fent >> 1 marad, akkor összesen ~8x)
+      int32_t modIdx = 128 + (pitchMod >> 10) + (envDiff >> 15) + bendIdx;
       if (modIdx < 0)   modIdx = 0;
       if (modIdx > 256) modIdx = 256;
 
